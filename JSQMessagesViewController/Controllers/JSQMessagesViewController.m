@@ -41,6 +41,10 @@
 
 #import <objc/runtime.h>
 
+@interface JSQMessagesCollectionViewCell (JSQMediaConfiguration)
+- (void)jsq_displayMediaItem:(id<JSQMessageMediaData>)mediaItem;
+@end
+
 
 // Fixes rdar://26295020
 // See issue #1247 and Peter Steinberger's comment:
@@ -159,6 +163,10 @@ JSQMessagesKeyboardControllerDelegate>
 }
 
 + (void)initialize {
+    // This UIKit bug predates the modern presentation and keyboard implementations.
+    if (@available(iOS 18.0, *)) {
+        return;
+    }
     [super initialize];
     if (self == [JSQMessagesViewController self]) {
         JSQInstallWorkaroundForSheetPresentationIssue26295020();
@@ -175,6 +183,9 @@ JSQMessagesKeyboardControllerDelegate>
 
     self.toolbarHeightConstraint.constant = self.inputToolbar.preferredDefaultHeight;
 
+    // The controller accounts for both the safe area and the composer in its own insets.
+    self.collectionView.contentInsetAdjustmentBehavior = UIScrollViewContentInsetAdjustmentNever;
+    self.collectionView.automaticallyAdjustsScrollIndicatorInsets = NO;
     self.collectionView.dataSource = self;
     self.collectionView.delegate = self;
 
@@ -216,6 +227,7 @@ JSQMessagesKeyboardControllerDelegate>
 - (void)dealloc
 {
     [self jsq_registerForNotifications:NO];
+    [self jsq_addActionToInteractivePopGestureRecognizer:NO];
     [self jsq_removeObservers];
 
     _collectionView.dataSource = nil;
@@ -271,6 +283,12 @@ JSQMessagesKeyboardControllerDelegate>
     [self jsq_registerForNotifications:YES];
 }
 
+- (void)viewDidLayoutSubviews
+{
+    [super viewDidLayoutSubviews];
+    [self jsq_updateCollectionViewInsets];
+}
+
 - (void)viewWillAppear:(BOOL)animated
 {
     NSParameterAssert(self.senderId != nil);
@@ -317,6 +335,7 @@ JSQMessagesKeyboardControllerDelegate>
     [self jsq_addActionToInteractivePopGestureRecognizer:NO];
     [self jsq_removeObservers];
     [self.keyboardController endListeningForKeyboard];
+    [self jsq_setToolbarBottomLayoutGuideConstant:0.0];
 }
 
 
@@ -399,8 +418,19 @@ JSQMessagesKeyboardControllerDelegate>
 
     [[NSNotificationCenter defaultCenter] postNotificationName:UITextViewTextDidChangeNotification object:textView];
 
-//    [self.collectionView.collectionViewLayout invalidateLayoutWithContext:[JSQMessagesCollectionViewFlowLayoutInvalidationContext context]];
-//    [self.collectionView reloadData];
+    // Some hosts insert their own cells. Refresh only if the data source has advanced.
+    id<UICollectionViewDataSource> dataSource = self.collectionView.dataSource;
+    NSInteger sections = [dataSource respondsToSelector:@selector(numberOfSectionsInCollectionView:)]
+        ? [dataSource numberOfSectionsInCollectionView:self.collectionView] : 1;
+    BOOL needsReload = sections != self.collectionView.numberOfSections;
+    for (NSInteger section = 0; section < sections && !needsReload; section++) {
+        needsReload = [dataSource collectionView:self.collectionView numberOfItemsInSection:section] !=
+            [self.collectionView numberOfItemsInSection:section];
+    }
+    if (needsReload) {
+        [self.collectionView.collectionViewLayout invalidateLayoutWithContext:[JSQMessagesCollectionViewFlowLayoutInvalidationContext context]];
+        [self.collectionView reloadData];
+    }
 
     if (self.automaticallyScrollsToMostRecentMessage) {
         [self scrollToBottomAnimated:animated];
@@ -432,14 +462,18 @@ JSQMessagesKeyboardControllerDelegate>
         return;
     }
 
-    NSIndexPath *lastCell = [NSIndexPath indexPathForItem:([self.collectionView numberOfItemsInSection:0] - 1) inSection:0];
+    NSInteger numberOfItems = [self.collectionView numberOfItemsInSection:0];
+    if (numberOfItems == 0) {
+        return;
+    }
+    NSIndexPath *lastCell = [NSIndexPath indexPathForItem:numberOfItems - 1 inSection:0];
     [self scrollToIndexPath:lastCell animated:animated];
 }
 
 
 - (void)scrollToIndexPath:(NSIndexPath *)indexPath animated:(BOOL)animated
 {
-    if ([self.collectionView numberOfSections] <= indexPath.section) {
+    if (indexPath.length != 2 || indexPath.section < 0 || [self.collectionView numberOfSections] <= indexPath.section) {
         return;
     }
 
@@ -461,7 +495,7 @@ JSQMessagesKeyboardControllerDelegate>
     }
 
     NSInteger item = MAX(MIN(indexPath.item, numberOfItems - 1), 0);
-    indexPath = [NSIndexPath indexPathForItem:item inSection:0];
+    indexPath = [NSIndexPath indexPathForItem:item inSection:indexPath.section];
 
     //  workaround for really long messages not scrolling
     //  if last message is too long, use scroll position bottom for better appearance, else use top
@@ -469,8 +503,7 @@ JSQMessagesKeyboardControllerDelegate>
     CGSize cellSize = [self.collectionView.collectionViewLayout sizeForItemAtIndexPath:indexPath];
     CGFloat maxHeightForVisibleMessage = CGRectGetHeight(self.collectionView.bounds)
                                          - self.collectionView.contentInset.top
-                                         - self.collectionView.contentInset.bottom
-                                         - CGRectGetHeight(self.inputToolbar.bounds);
+                                         - self.collectionView.contentInset.bottom;
     UICollectionViewScrollPosition scrollPosition = (cellSize.height > maxHeightForVisibleMessage) ? UICollectionViewScrollPositionBottom : UICollectionViewScrollPositionTop;
 
     [self.collectionView scrollToItemAtIndexPath:indexPath
@@ -579,7 +612,7 @@ JSQMessagesKeyboardControllerDelegate>
     }
     else {
         id<JSQMessageMediaData> messageMedia = [messageItem media];
-        cell.mediaView = [messageMedia mediaView] ?: [messageMedia mediaPlaceholderView];
+        [cell jsq_displayMediaItem:messageMedia];
         NSParameterAssert(cell.mediaView != nil);
     }
 
@@ -624,7 +657,7 @@ JSQMessagesKeyboardControllerDelegate>
     cell.textView.dataDetectorTypes = UIDataDetectorTypeNone;
     
     cell.backgroundColor = [UIColor clearColor];
-    cell.layer.rasterizationScale = [UIScreen mainScreen].scale;
+    cell.layer.rasterizationScale = collectionView.traitCollection.displayScale;
     cell.layer.shouldRasterize = YES;
     
     [self collectionView:collectionView accessibilityForCell:cell indexPath:indexPath message:messageItem];
@@ -633,6 +666,9 @@ JSQMessagesKeyboardControllerDelegate>
 }
 
 - (BOOL)stringContainsOnlyEmoji:(NSString *)string {
+    if (string.length == 0) {
+        return NO;
+    }
     __block BOOL onlyEmoji = YES;
 
     [string enumerateSubstringsInRange:NSMakeRange(0, string.length)
@@ -942,7 +978,7 @@ JSQMessagesKeyboardControllerDelegate>
 - (void)jsq_handleDidChangeStatusBarFrameNotification:(NSNotification *)notification
 {
     if (self.keyboardController.keyboardIsVisible) {
-        [self jsq_setToolbarBottomLayoutGuideConstant:CGRectGetHeight(self.keyboardController.currentKeyboardFrame)];
+        [self keyboardController:self.keyboardController keyboardDidChangeFrame:self.keyboardController.currentKeyboardFrame];
     }
 }
 
@@ -1017,6 +1053,11 @@ JSQMessagesKeyboardControllerDelegate>
 
     CGFloat heightFromBottom = CGRectGetMaxY(self.collectionView.frame) - CGRectGetMinY(keyboardFrame);
 
+    CGRect collectionFrame = self.collectionView.frame;
+    if (!CGRectIntersectsRect(collectionFrame, keyboardFrame) ||
+        CGRectGetMaxY(keyboardFrame) < CGRectGetMaxY(collectionFrame)) {
+        heightFromBottom = 0.0; // An undocked keyboard can float above the toolbar.
+    }
     heightFromBottom = MAX(0.0, heightFromBottom);
 
     [self jsq_setToolbarBottomLayoutGuideConstant:heightFromBottom];
@@ -1024,6 +1065,9 @@ JSQMessagesKeyboardControllerDelegate>
 
 - (void)jsq_setToolbarBottomLayoutGuideConstant:(CGFloat)constant
 {
+    if (self.toolbarBottomLayoutGuide.constant == constant) {
+        return;
+    }
     self.toolbarBottomLayoutGuide.constant = constant;
     [self.view setNeedsUpdateConstraints];
     [self.view layoutIfNeeded];
@@ -1087,7 +1131,7 @@ JSQMessagesKeyboardControllerDelegate>
 
 - (BOOL)jsq_inputToolbarHasReachedMaximumHeight
 {
-    return CGRectGetMinY(self.inputToolbar.frame) == (self.topLayoutGuide.length + self.additionalContentInset.top);
+    return CGRectGetMinY(self.inputToolbar.frame) == (CGRectGetMinY(self.view.safeAreaLayoutGuide.layoutFrame) + self.additionalContentInset.top);
 }
 
 - (void)jsq_adjustInputToolbarForComposerTextViewContentSizeChange:(CGFloat)dy
@@ -1107,8 +1151,8 @@ JSQMessagesKeyboardControllerDelegate>
     CGFloat newToolbarOriginY = toolbarOriginY - dy;
 
     //  attempted to increase origin.Y above topLayoutGuide
-    if (newToolbarOriginY <= self.topLayoutGuide.length + self.additionalContentInset.top) {
-        dy = toolbarOriginY - (self.topLayoutGuide.length + self.additionalContentInset.top);
+    if (newToolbarOriginY <= CGRectGetMinY(self.view.safeAreaLayoutGuide.layoutFrame) + self.additionalContentInset.top) {
+        dy = toolbarOriginY - (CGRectGetMinY(self.view.safeAreaLayoutGuide.layoutFrame) + self.additionalContentInset.top);
         [self jsq_scrollComposerTextViewToBottomAnimated:YES];
     }
 
@@ -1161,6 +1205,9 @@ JSQMessagesKeyboardControllerDelegate>
 
 - (void)jsq_updateCollectionViewInsets
 {
+    if (!self.collectionView || !self.inputToolbar) {
+        return;
+    }
     const CGFloat top = self.additionalContentInset.top;
     const CGFloat bottom = CGRectGetMaxY(self.collectionView.frame) - CGRectGetMinY(self.inputToolbar.frame) + self.additionalContentInset.bottom;
     [self jsq_setCollectionViewInsetsTopValue:top bottomValue:bottom];
@@ -1168,9 +1215,18 @@ JSQMessagesKeyboardControllerDelegate>
 
 - (void)jsq_setCollectionViewInsetsTopValue:(CGFloat)top bottomValue:(CGFloat)bottom
 {
-    UIEdgeInsets insets = UIEdgeInsetsMake(self.topLayoutGuide.length + top, 0.0f, bottom, 0.0f);
-    self.collectionView.contentInset = insets;
-    self.collectionView.scrollIndicatorInsets = insets;
+    CGFloat safeTop = CGRectGetMinY(self.view.safeAreaLayoutGuide.layoutFrame);
+    CGFloat overlap = MAX(0.0, safeTop - CGRectGetMinY(self.collectionView.frame));
+    UIEdgeInsets insets = UIEdgeInsetsMake(overlap + top, 0.0f, bottom, 0.0f);
+    if (!UIEdgeInsetsEqualToEdgeInsets(self.collectionView.contentInset, insets)) {
+        self.collectionView.contentInset = insets;
+    }
+    if (!UIEdgeInsetsEqualToEdgeInsets(self.collectionView.verticalScrollIndicatorInsets, insets)) {
+        self.collectionView.verticalScrollIndicatorInsets = insets;
+    }
+    if (!UIEdgeInsetsEqualToEdgeInsets(self.collectionView.horizontalScrollIndicatorInsets, insets)) {
+        self.collectionView.horizontalScrollIndicatorInsets = insets;
+    }
 }
 
 - (BOOL)jsq_isMenuVisible
@@ -1248,7 +1304,7 @@ JSQMessagesKeyboardControllerDelegate>
 - (void)jsq_addActionToInteractivePopGestureRecognizer:(BOOL)addAction
 {
     if (self.currentInteractivePopGestureRecognizer != nil) {
-        [self.currentInteractivePopGestureRecognizer removeTarget:nil
+        [self.currentInteractivePopGestureRecognizer removeTarget:self
                                                            action:@selector(jsq_handleInteractivePopGestureRecognizer:)];
         self.currentInteractivePopGestureRecognizer = nil;
     }

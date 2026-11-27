@@ -24,6 +24,7 @@
 #import "JSQMessagesKeyboardController.h"
 
 #import "UIDevice+JSQMessages.h"
+#import <math.h>
 
 
 NSString * const JSQMessagesKeyboardControllerNotificationKeyboardDidChangeFrame = @"JSQMessagesKeyboardControllerNotificationKeyboardDidChangeFrame";
@@ -35,11 +36,30 @@ typedef void (^JSQAnimationCompletionBlock)(BOOL finished);
 
 
 
+// The guide resizes this transparent view throughout interactive keyboard dismissal.
+@interface JSQKeyboardTrackingView : UIView
+@property (copy, nonatomic) void (^layoutChanged)(void);
+@end
+
+@implementation JSQKeyboardTrackingView
+- (void)layoutSubviews
+{
+    [super layoutSubviews];
+    if (self.layoutChanged) {
+        self.layoutChanged();
+    }
+}
+@end
+
 @interface JSQMessagesKeyboardController () <UIGestureRecognizerDelegate>
 
 @property (assign, nonatomic) BOOL jsq_isObserving;
 @property (assign, nonatomic) BOOL panTargetAdded;
 @property (strong, nonatomic) UIView *keyboardView;
+@property (strong, nonatomic) JSQKeyboardTrackingView *trackingView;
+@property (assign, nonatomic) CGRect notificationFrame;
+@property (assign, nonatomic) CGRect reportedFrame;
+@property (assign, nonatomic) BOOL listeningForKeyboard;
 
 @end
 
@@ -66,12 +86,15 @@ typedef void (^JSQAnimationCompletionBlock)(BOOL finished);
         _panGestureRecognizer = panGestureRecognizer;
         _delegate = delegate;
         _jsq_isObserving = NO;
+        _notificationFrame = CGRectNull;
+        _reportedFrame = CGRectNull;
     }
     return self;
 }
 
 - (void)dealloc
 {
+    [self endListeningForKeyboard];
     [self jsq_removeKeyboardFrameObserver];
     [self jsq_unregisterForNotifications];
     _panGestureRecognizer = nil;
@@ -79,6 +102,12 @@ typedef void (^JSQAnimationCompletionBlock)(BOOL finished);
 }
 
 #pragma mark - Setters
+
+- (void)setKeyboardTriggerPoint:(CGPoint)keyboardTriggerPoint
+{
+    _keyboardTriggerPoint = keyboardTriggerPoint;
+    // The trigger distance belongs to JSQ's drag handler. The app owns the keyboard guide's touch area.
+}
 
 - (void)setKeyboardView:(UIView *)keyboardView
 {
@@ -102,6 +131,9 @@ typedef void (^JSQAnimationCompletionBlock)(BOOL finished);
 
 - (BOOL)keyboardIsVisible
 {
+    if (@available(iOS 18.0, *)) {
+        return !CGRectIsNull(self.reportedFrame);
+    }
     return self.keyboardView != nil;
 }
 
@@ -111,6 +143,9 @@ typedef void (^JSQAnimationCompletionBlock)(BOOL finished);
         return CGRectNull;
     }
 
+    if (@available(iOS 18.0, *)) {
+        return self.reportedFrame;
+    }
     return self.keyboardView.frame;
 }
 
@@ -118,6 +153,17 @@ typedef void (^JSQAnimationCompletionBlock)(BOOL finished);
 
 - (void)beginListeningForKeyboard
 {
+    if (@available(iOS 18.0, *)) {
+        if (self.listeningForKeyboard || !self.contextView) {
+            return;
+        }
+        self.listeningForKeyboard = YES;
+        [self jsq_registerForNotifications];
+        if (self.textView.isFirstResponder && self.contextView.window) {
+            [self jsq_installKeyboardTracker];
+        }
+        return;
+    }
     if (self.textView.inputAccessoryView == nil) {
         self.textView.inputAccessoryView = [[UIView alloc] init];
     }
@@ -127,10 +173,63 @@ typedef void (^JSQAnimationCompletionBlock)(BOOL finished);
 
 - (void)endListeningForKeyboard
 {
+    self.listeningForKeyboard = NO;
     [self jsq_unregisterForNotifications];
+    [self jsq_setDismissPanActive:NO];
+    if (@available(iOS 18.0, *)) {
+        [self jsq_removeKeyboardTracker];
+        self.notificationFrame = CGRectNull;
+        self.reportedFrame = CGRectNull;
+    }
 
     [self jsq_setKeyboardViewHidden:NO];
     self.keyboardView = nil;
+}
+
+- (void)jsq_installKeyboardTracker
+{
+    if (self.trackingView) {
+        return;
+    }
+    UIView *context = self.contextView;
+    JSQKeyboardTrackingView *tracker = [[JSQKeyboardTrackingView alloc] init];
+    tracker.userInteractionEnabled = NO;
+    tracker.accessibilityElementsHidden = YES;
+    tracker.translatesAutoresizingMaskIntoConstraints = NO;
+    __weak typeof(self) weakSelf = self;
+    tracker.layoutChanged = ^{
+        [weakSelf jsq_keyboardGuideDidLayout];
+    };
+    self.trackingView = tracker;
+    [context insertSubview:tracker atIndex:0];
+    UIKeyboardLayoutGuide *guide = context.keyboardLayoutGuide;
+    [NSLayoutConstraint activateConstraints:@[
+        [tracker.leadingAnchor constraintEqualToAnchor:guide.leadingAnchor],
+        [tracker.trailingAnchor constraintEqualToAnchor:guide.trailingAnchor],
+        [tracker.topAnchor constraintEqualToAnchor:guide.topAnchor],
+        [tracker.bottomAnchor constraintEqualToAnchor:context.bottomAnchor]
+    ]];
+}
+
+- (void)jsq_removeKeyboardTracker
+{
+    self.trackingView.layoutChanged = nil;
+    [self.trackingView removeFromSuperview];
+    self.trackingView = nil;
+}
+
+- (void)jsq_setDismissPanActive:(BOOL)active
+{
+    if (active == self.panTargetAdded) {
+        return;
+    }
+    SEL action = @selector(jsq_handlePanGestureRecognizer:);
+    if (active) {
+        [self.panGestureRecognizer addTarget:self action:action];
+    } else {
+        [self.panGestureRecognizer removeTarget:self action:action];
+    }
+    self.panTargetAdded = active;
 }
 
 #pragma mark - Notifications
@@ -157,6 +256,10 @@ typedef void (^JSQAnimationCompletionBlock)(BOOL finished);
 
 - (void)jsq_didReceiveKeyboardDidHideNotification:(NSNotification *)notification
 {
+    if (@available(iOS 18.0, *)) {
+        [self jsq_handleKeyboardNotification:notification completion:nil];
+        return;
+    }
     self.keyboardView = nil;
 
     [self jsq_handleKeyboardNotification:notification completion:^(BOOL finished) {
@@ -172,6 +275,9 @@ typedef void (^JSQAnimationCompletionBlock)(BOOL finished);
 
 - (UIView *)jsq_keyboardHostView
 {
+    if (@available(iOS 18.0, *)) {
+        return nil;
+    }
     if (@available(iOS 13.0, *)) {
         for (UIScene *scene in UIApplication.sharedApplication.connectedScenes) {
             if (![scene isKindOfClass:[UIWindowScene class]]) {
@@ -203,6 +309,10 @@ typedef void (^JSQAnimationCompletionBlock)(BOOL finished);
 
 - (void)jsq_didReceiveKeyboardDidShowNotification:(NSNotification *)notification
 {
+    if (@available(iOS 18.0, *)) {
+        [self jsq_handleKeyboardNotification:notification completion:nil];
+        return;
+    }
     // 1️⃣ Get the keyboard view safely
     UIView *keyboardViewProxy = [self jsq_keyboardHostView];
     self.keyboardView = keyboardViewProxy;
@@ -229,10 +339,8 @@ typedef void (^JSQAnimationCompletionBlock)(BOOL finished);
 {
     NSDictionary *userInfo = notification.userInfo;
 
-    CGRect keyboardEndFrame = [userInfo[UIKeyboardFrameEndUserInfoKey] CGRectValue];
-    if (CGRectIsNull(keyboardEndFrame)) {
-        return;
-    }
+    NSValue *frameValue = userInfo[UIKeyboardFrameEndUserInfoKey];
+    CGRect keyboardEndFrame = frameValue ? frameValue.CGRectValue : CGRectNull;
 
     NSTimeInterval duration =
         [userInfo[UIKeyboardAnimationDurationUserInfoKey] doubleValue];
@@ -240,10 +348,42 @@ typedef void (^JSQAnimationCompletionBlock)(BOOL finished);
     UIViewAnimationCurve curve =
         [userInfo[UIKeyboardAnimationCurveUserInfoKey] integerValue];
 
-    UIViewAnimationOptions options = (curve << 16) | UIViewAnimationOptionBeginFromCurrentState;
+    UIViewAnimationOptions options = (curve << 16) | UIViewAnimationOptionBeginFromCurrentState | UIViewAnimationOptionAllowUserInteraction;
 
-    CGRect keyboardEndFrameConverted =
-        [self.contextView convertRect:keyboardEndFrame fromView:nil];
+    CGRect keyboardEndFrameConverted;
+    if (@available(iOS 18.0, *)) {
+        UIWindow *window = self.contextView.window;
+        UIScreen *screen = window.windowScene.screen ?: window.screen;
+        BOOL hiding = [notification.name isEqualToString:UIKeyboardDidHideNotification];
+        if ((!hiding && CGRectIsNull(keyboardEndFrame)) || !screen || !self.listeningForKeyboard ||
+            (notification.object && notification.object != screen) ||
+            (!self.textView.isFirstResponder && CGRectIsNull(self.reportedFrame) && !(hiding && self.trackingView))) {
+            return;
+        }
+        if (CGRectIsNull(keyboardEndFrame)) {
+            // Hide can arrive without an end-frame. Still release the pan target and reset the toolbar.
+            keyboardEndFrameConverted = self.contextView.bounds;
+            keyboardEndFrameConverted.origin.y = CGRectGetMaxY(self.contextView.bounds);
+            keyboardEndFrameConverted.size.height = 0.0;
+        } else {
+            keyboardEndFrameConverted = [self.contextView convertRect:keyboardEndFrame fromCoordinateSpace:screen.coordinateSpace];
+        }
+        self.notificationFrame = hiding ? CGRectNull : keyboardEndFrameConverted;
+        self.reportedFrame = !hiding && CGRectIntersectsRect(self.contextView.bounds, keyboardEndFrameConverted)
+            ? keyboardEndFrameConverted : CGRectNull;
+        if (self.textView.isFirstResponder && !CGRectIsNull(self.reportedFrame)) {
+            [self jsq_installKeyboardTracker];
+        }
+        [self jsq_setDismissPanActive:self.textView.isFirstResponder && !CGRectIsNull(self.reportedFrame)];
+        if (hiding) {
+            [self jsq_removeKeyboardTracker];
+        }
+    } else {
+        if (CGRectIsNull(keyboardEndFrame)) {
+            return;
+        }
+        keyboardEndFrameConverted = [self.contextView convertRect:keyboardEndFrame fromView:nil];
+    }
 
     [UIView animateWithDuration:duration
                           delay:0
@@ -259,6 +399,36 @@ typedef void (^JSQAnimationCompletionBlock)(BOOL finished);
 }
 
 #pragma mark - Utilities
+
+- (void)jsq_keyboardGuideDidLayout
+{
+    UIView *context = self.contextView;
+    if (!context.window || (!self.textView.isFirstResponder && CGRectIsNull(self.reportedFrame))) {
+        return;
+    }
+
+    // Notifications retain the full keyboard dimensions. The guide supplies its moving top edge.
+    CGRect frame = self.notificationFrame;
+    CGFloat bottom = CGRectGetMaxY(context.bounds);
+    CGFloat restingTop = bottom - context.safeAreaInsets.bottom;
+    CGFloat guideTop = CGRectGetMinY(self.trackingView.frame);
+    if (!CGRectIsNull(frame) && (CGRectGetMaxY(frame) < restingTop || CGRectGetMinY(frame) >= bottom)) {
+        return; // Floating or fully dismissed keyboards are described by their notifications.
+    }
+    if (CGRectIsNull(frame)) {
+        if (!self.textView.isFirstResponder || guideTop >= restingTop) {
+            return;
+        }
+        frame = self.trackingView.frame;
+    }
+    frame.origin.y = guideTop >= restingTop ? bottom : guideTop;
+    CGRect visibleFrame = frame.origin.y < bottom ? frame : CGRectNull;
+    if (!CGRectEqualToRect(visibleFrame, self.reportedFrame)) {
+        self.reportedFrame = visibleFrame;
+        [self jsq_setDismissPanActive:self.textView.isFirstResponder && !CGRectIsNull(visibleFrame)];
+        [self jsq_notifyKeyboardFrameNotificationForFrame:frame];
+    }
+}
 
 - (void)jsq_setKeyboardViewHidden:(BOOL)hidden
 {
@@ -324,6 +494,23 @@ typedef void (^JSQAnimationCompletionBlock)(BOOL finished);
 
 - (void)jsq_handlePanGestureRecognizer:(UIPanGestureRecognizer *)pan
 {
+    if (@available(iOS 18.0, *)) {
+        if (pan.state != UIGestureRecognizerStateEnded || !self.textView.isFirstResponder || !self.keyboardIsVisible) {
+            return;
+        }
+        UIScrollView *scroll = (UIScrollView *)pan.view;
+        if ([scroll isKindOfClass:UIScrollView.class] && scroll.panGestureRecognizer == pan &&
+            scroll.keyboardDismissMode != UIScrollViewKeyboardDismissModeNone) {
+            return; // UIKit handles the dismissal mode the app selected.
+        }
+        CGPoint translation = [pan translationInView:self.contextView];
+        CGFloat threshold = CGRectGetMinY(self.currentKeyboardFrame) - MAX(0.0, self.keyboardTriggerPoint.y);
+        if (translation.y > 0.0 && translation.y > fabs(translation.x) &&
+            [pan velocityInView:self.contextView].y >= 0.0 && [pan locationInView:self.contextView].y >= threshold) {
+            [self.textView resignFirstResponder];
+        }
+        return;
+    }
     CGPoint touch = [pan locationInView:pan.view.window];
 
     //  system keyboard is added to a new UIWindow, need to operate in window coordinates
