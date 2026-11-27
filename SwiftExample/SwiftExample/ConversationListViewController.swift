@@ -19,7 +19,7 @@ class ConversationsListViewController: UIViewController, UITableViewDataSource, 
     
     var conversations = [Conversation]()
     
-    override func viewWillAppear(animated: Bool) {
+    override func viewWillAppear(_ animated: Bool) {
         super.viewWillAppear(animated)
         self.conversations = getConversation()
         self.tableView?.reloadData()
@@ -31,13 +31,17 @@ class ConversationsListViewController: UIViewController, UITableViewDataSource, 
         tableView?.tableFooterView = UIView()
     }
     
-    func tableView(tableView: UITableView, numberOfRowsInSection section: Int) -> Int {
+    func tableView(_ tableView: UITableView, numberOfRowsInSection section: Int) -> Int {
         return conversations.count
     }
     
-    func tableView(tableView: UITableView, cellForRowAtIndexPath indexPath: NSIndexPath) -> UITableViewCell {
-        let conversation = conversations[indexPath.row]
-        guard let cell = tableView.dequeueReusableCellWithIdentifier("Cell", forIndexPath: indexPath) as? ConversationTableViewCell else {
+    func tableView(_ tableView: UITableView, cellForRowAt indexPath: IndexPath) -> UITableViewCell {
+        return self.tableView(tableView, cellForRowAtIndexPath: indexPath as NSIndexPath)
+    }
+
+    @nonobjc func tableView(_ tableView: UITableView, cellForRowAtIndexPath indexPath: NSIndexPath) -> UITableViewCell {
+        let conversation = conversations[(indexPath as IndexPath).row]
+        guard let cell = tableView.dequeueReusableCell(withIdentifier: "Cell", for: indexPath as IndexPath) as? ConversationTableViewCell else {
             return UITableViewCell()
         }
         //        cell.avatarView.setup(conversation.patientId)
@@ -46,35 +50,47 @@ class ConversationsListViewController: UIViewController, UITableViewDataSource, 
         cell.recentTextLabel.text = conversation.latestMessage
         
         // Check if the conversation is read and apply Bold/Not Bold to the text to indicate Read/Unread state
-        !conversation.isRead ? cell.nameLabel.font = cell.nameLabel.font.bold() : (cell.nameLabel.font = cell.nameLabel.font.withTraits([]))
+        cell.nameLabel.font = conversation.isRead ? cell.nameLabel.font.withTraits() : cell.nameLabel.font.bold()
 
         return cell
     }
     
-    func tableView(tableView: UITableView, didSelectRowAtIndexPath indexPath: NSIndexPath) {
-        performSegueWithIdentifier("ConversationSegue", sender: indexPath.row)
+    func tableView(_ tableView: UITableView, didSelectRowAt indexPath: IndexPath) {
+        self.tableView(tableView, didSelectRowAtIndexPath: indexPath as NSIndexPath)
+    }
+
+    @nonobjc func tableView(_ tableView: UITableView, didSelectRowAtIndexPath indexPath: NSIndexPath) {
+        performSegue(withIdentifier: "ConversationSegue", sender: (indexPath as IndexPath).row)
     }
     
-    func tableView(tableView: UITableView, heightForRowAtIndexPath indexPath: NSIndexPath) -> CGFloat {
+    func tableView(_ tableView: UITableView, heightForRowAt indexPath: IndexPath) -> CGFloat {
+        return self.tableView(tableView, heightForRowAtIndexPath: indexPath as NSIndexPath)
+    }
+
+    @nonobjc func tableView(_ tableView: UITableView, heightForRowAtIndexPath indexPath: NSIndexPath) -> CGFloat {
         return 80
     }
     
-    override func prepareForSegue(segue: UIStoryboardSegue, sender: AnyObject?) {
-        if let conversationController = segue.destinationViewController as? ChatViewController, row = sender as? Int {
+    override func prepare(for segue: UIStoryboardSegue, sender: Any?) {
+        prepareForSegue(segue, sender: sender as AnyObject?)
+    }
+
+    @nonobjc func prepareForSegue(_ segue: UIStoryboardSegue, sender: AnyObject?) {
+        if let conversationController = segue.destination as? ChatViewController, let row = sender as? Int, conversations.indices.contains(row) {
             let conversation = conversations[row]
             conversationController.conversation = conversation
         }
     }
     
     //MARK: Helper Methods for formating phone numbers
-    func formatPhoneNumber(phoneNumber: String?) -> String {
+    func formatPhoneNumber(_ phoneNumber: String?) -> String {
         guard var phoneNumber = phoneNumber else {
             return ""
         }
-        if phoneNumber.characters.count == 10 {
-            phoneNumber.insert("(", atIndex: phoneNumber.startIndex)
-            phoneNumber.insert(")", atIndex: phoneNumber.startIndex.advancedBy(4))
-            phoneNumber.insert("-", atIndex: phoneNumber.startIndex.advancedBy(8))
+        if phoneNumber.count == 10 {
+            phoneNumber.insert("(", at: phoneNumber.startIndex)
+            phoneNumber.insert(")", at: phoneNumber.index(phoneNumber.startIndex, offsetBy: 4))
+            phoneNumber.insert("-", at: phoneNumber.index(phoneNumber.startIndex, offsetBy: 8))
         }
         return phoneNumber
     }
@@ -85,13 +101,13 @@ extension UIFont {
     
     //This is used for making unread messages bold
     
-    func withTraits(traits: UIFontDescriptorSymbolicTraits...) -> UIFont {
-        let descriptor = self.fontDescriptor().fontDescriptorWithSymbolicTraits(UIFontDescriptorSymbolicTraits(traits))
+    func withTraits(_ traits: UIFontDescriptor.SymbolicTraits...) -> UIFont {
+        guard let descriptor = fontDescriptor.withSymbolicTraits(UIFontDescriptor.SymbolicTraits(traits)) else { return self }
         return UIFont(descriptor: descriptor, size: 0)
     }
     
     func bold() -> UIFont {
-        return withTraits(.TraitBold)
+        return withTraits(.traitBold)
     }
     
 }

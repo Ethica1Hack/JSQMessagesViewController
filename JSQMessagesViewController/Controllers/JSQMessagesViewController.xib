@@ -44,7 +44,7 @@
                 <constraint firstItem="l9u-2b-4LK" firstAttribute="leading" secondItem="Myd-ks-u0i" secondAttribute="leading" id="MmF-oh-Y75"/>
                 <constraint firstItem="Myd-ks-u0i" firstAttribute="trailing" secondItem="l9u-2b-4LK" secondAttribute="trailing" id="O9u-TA-A0e"/>
                 <constraint firstItem="Myd-ks-u0i" firstAttribute="bottom" secondItem="l9u-2b-4LK" secondAttribute="bottom" id="Re7-WW-UmS"/>
-                <constraint firstItem="l9u-2b-4LK" firstAttribute="top" secondItem="Myd-ks-u0i" secondAttribute="top" constant="-20" id="dCQ-DM-Wdj"/>
+                <constraint firstItem="l9u-2b-4LK" firstAttribute="top" secondItem="mUa-cS-ru4" secondAttribute="top" id="dCQ-DM-Wdj"/>
                 <constraint firstItem="Myd-ks-u0i" firstAttribute="bottom" secondItem="BoD-Az-3DM" secondAttribute="bottom" id="rHs-6q-NX4"/>
                 <constraint firstItem="BoD-Az-3DM" firstAttribute="leading" secondItem="Myd-ks-u0i" secondAttribute="leading" id="ts7-8f-0lH"/>
             </constraints>

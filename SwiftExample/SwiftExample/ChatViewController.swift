@@ -7,14 +7,17 @@
 //
 
 import UIKit
+#if canImport(JSQMessagesViewController)
 import JSQMessagesViewController
+#endif
 
 class ChatViewController: JSQMessagesViewController {
     var messages = [JSQMessage]()
     
     var conversation: Conversation?
-    let incomingBubble = JSQMessagesBubbleImageFactory().incomingMessagesBubbleImageWithColor(UIColor.jsq_messageBubbleBlueColor())
-    let outgoingBubble = JSQMessagesBubbleImageFactory().outgoingMessagesBubbleImageWithColor(UIColor.lightGrayColor())
+    private let bubbleFactory: JSQMessagesBubbleImageFactory? = JSQMessagesBubbleImageFactory()
+    lazy var incomingBubble = bubbleFactory?.incomingMessagesBubbleImage(with: UIColor.jsq_messageBubbleBlue())
+    lazy var outgoingBubble = bubbleFactory?.outgoingMessagesBubbleImage(with: .lightGray)
     
     override func viewDidLoad() {
         super.viewDidLoad()
@@ -42,35 +45,55 @@ class ChatViewController: JSQMessagesViewController {
         }
     }
     
-    override func didPressSendButton(button: UIButton?, withMessageText text: String?, senderId: String?, senderDisplayName: String?, date: NSDate?) {
+    override func didPressSend(_ button: UIButton!, withMessageText text: String!, senderId: String!, senderDisplayName: String!, date: Date!) {
+        didPressSendButton(button, withMessageText: text, senderId: senderId, senderDisplayName: senderDisplayName, date: date as NSDate?)
+    }
+
+    @nonobjc func didPressSendButton(_ button: UIButton?, withMessageText text: String?, senderId: String?, senderDisplayName: String?, date: NSDate?) {
         
         // This is where you would impliment your method for saving the message to your backend.
         //
         // For this Demo I will just add it to the messages list localy
         //
-        self.messages.append(JSQMessage(senderId: AvatarIdWoz, displayName: DisplayNameWoz, text: text))
-        self.finishSendingMessageAnimated(true)
-        self.collectionView?.reloadData()
+        guard let text = text else { return }
+        self.messages.append(JSQMessage(senderId: AvatarIdWoz, senderDisplayName: DisplayNameWoz, date: date as Date? ?? Date(), text: text))
+        self.finishSendingMessage()
     }
     
-    override func collectionView(collectionView: UICollectionView, numberOfItemsInSection section: Int) -> Int {
+    override func collectionView(_ collectionView: UICollectionView, numberOfItemsInSection section: Int) -> Int {
         return messages.count
     }
     
-    override func collectionView(collectionView: JSQMessagesCollectionView?, messageDataForItemAtIndexPath indexPath: NSIndexPath!) -> JSQMessageData? {
-        return messages[indexPath.item]
+    override func collectionView(_ collectionView: JSQMessagesCollectionView!, messageDataForItemAt indexPath: IndexPath!) -> JSQMessageData! {
+        return self.collectionView(collectionView, messageDataForItemAtIndexPath: indexPath as NSIndexPath?)
+    }
+
+    @nonobjc func collectionView(_ collectionView: JSQMessagesCollectionView?, messageDataForItemAtIndexPath indexPath: NSIndexPath!) -> JSQMessageData? {
+        return messages[(indexPath as IndexPath).item]
     }
     
-    override func collectionView(collectionView: JSQMessagesCollectionView?, messageBubbleImageDataForItemAtIndexPath indexPath: NSIndexPath!) -> JSQMessageBubbleImageDataSource? {
-        return messages[indexPath.item].senderId == AvatarIdWoz ? outgoingBubble : incomingBubble
+    override func collectionView(_ collectionView: JSQMessagesCollectionView!, messageBubbleImageDataForItemAt indexPath: IndexPath!) -> JSQMessageBubbleImageDataSource! {
+        return self.collectionView(collectionView, messageBubbleImageDataForItemAtIndexPath: indexPath as NSIndexPath?)
+    }
+
+    @nonobjc func collectionView(_ collectionView: JSQMessagesCollectionView?, messageBubbleImageDataForItemAtIndexPath indexPath: NSIndexPath!) -> JSQMessageBubbleImageDataSource? {
+        return messages[(indexPath as IndexPath).item].senderId == AvatarIdWoz ? outgoingBubble : incomingBubble
     }
     
-    override func collectionView(collectionView: JSQMessagesCollectionView!, avatarImageDataForItemAtIndexPath indexPath: NSIndexPath!) -> JSQMessageAvatarImageDataSource? {
+    override func collectionView(_ collectionView: JSQMessagesCollectionView!, avatarImageDataForItemAt indexPath: IndexPath!) -> JSQMessageAvatarImageDataSource! {
+        return self.collectionView(collectionView, avatarImageDataForItemAtIndexPath: indexPath as NSIndexPath?)
+    }
+
+    @nonobjc func collectionView(_ collectionView: JSQMessagesCollectionView?, avatarImageDataForItemAtIndexPath indexPath: NSIndexPath!) -> JSQMessageAvatarImageDataSource? {
         return nil
     }
     
-    override func collectionView(collectionView: JSQMessagesCollectionView?, attributedTextForMessageBubbleTopLabelAtIndexPath indexPath: NSIndexPath!) -> NSAttributedString! {
-        let message = messages[indexPath.item]
+    override func collectionView(_ collectionView: JSQMessagesCollectionView!, attributedTextForMessageBubbleTopLabelAt indexPath: IndexPath!) -> NSAttributedString! {
+        return self.collectionView(collectionView, attributedTextForMessageBubbleTopLabelAtIndexPath: indexPath as NSIndexPath?)
+    }
+
+    @nonobjc func collectionView(_ collectionView: JSQMessagesCollectionView?, attributedTextForMessageBubbleTopLabelAtIndexPath indexPath: NSIndexPath!) -> NSAttributedString! {
+        let message = messages[(indexPath as IndexPath).item]
         switch message.senderId {
         case AvatarIdWoz:
             return nil
@@ -84,8 +107,12 @@ class ChatViewController: JSQMessagesViewController {
         }
     }
     
-    override func collectionView(collectionView: JSQMessagesCollectionView?, layout collectionViewLayout: JSQMessagesCollectionViewFlowLayout?, heightForMessageBubbleTopLabelAtIndexPath indexPath: NSIndexPath!) -> CGFloat {
-        return messages[indexPath.item].senderId == AvatarIdWoz ? 0 : kJSQMessagesCollectionViewCellLabelHeightDefault
+    override func collectionView(_ collectionView: JSQMessagesCollectionView!, layout collectionViewLayout: JSQMessagesCollectionViewFlowLayout!, heightForMessageBubbleTopLabelAt indexPath: IndexPath!) -> CGFloat {
+        return self.collectionView(collectionView, layout: collectionViewLayout, heightForMessageBubbleTopLabelAtIndexPath: indexPath as NSIndexPath?)
+    }
+
+    @nonobjc func collectionView(_ collectionView: JSQMessagesCollectionView?, layout collectionViewLayout: JSQMessagesCollectionViewFlowLayout?, heightForMessageBubbleTopLabelAtIndexPath indexPath: NSIndexPath!) -> CGFloat {
+        return messages[(indexPath as IndexPath).item].senderId == AvatarIdWoz ? 0 : kJSQMessagesCollectionViewCellLabelHeightDefault
     }
     
 }

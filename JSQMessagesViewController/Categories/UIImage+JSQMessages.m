@@ -28,23 +28,25 @@
     NSParameterAssert(maskColor != nil);
     
     CGRect imageRect = CGRectMake(0.0f, 0.0f, self.size.width, self.size.height);
-    UIImage *newImage = nil;
-    
-    UIGraphicsBeginImageContextWithOptions(imageRect.size, NO, self.scale);
-    {
-        CGContextRef context = UIGraphicsGetCurrentContext();
-        
+    if (CGRectIsEmpty(imageRect) || !maskColor) { return nil; }
+    if (!self.CGImage) {
+        return [self imageWithTintColor:maskColor renderingMode:UIImageRenderingModeAlwaysOriginal];
+    }
+    UIGraphicsImageRendererFormat *format = [UIGraphicsImageRendererFormat preferredFormat];
+    format.scale = self.scale;
+    format.opaque = NO;
+    format.preferredRange = UIGraphicsImageRendererFormatRangeStandard;
+    UIGraphicsImageRenderer *renderer = [[UIGraphicsImageRenderer alloc] initWithSize:imageRect.size format:format];
+    UIImage *newImage = [renderer imageWithActions:^(UIGraphicsImageRendererContext *rendererContext) {
+        CGContextRef context = rendererContext.CGContext;
         CGContextScaleCTM(context, 1.0f, -1.0f);
         CGContextTranslateCTM(context, 0.0f, -(imageRect.size.height));
         
         CGContextClipToMask(context, imageRect, self.CGImage);
         CGContextSetFillColorWithColor(context, maskColor.CGColor);
         CGContextFillRect(context, imageRect);
-        
-        newImage = UIGraphicsGetImageFromCurrentImageContext();
-    }
-    UIGraphicsEndImageContext();
-    
+    }];
+
     return newImage;
 }
 

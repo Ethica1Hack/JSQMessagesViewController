@@ -101,4 +101,19 @@
     XCTAssertNotNil(demoVC.inputToolbar, @"Input toolbar should not be nil");
 }
 
+- (void)testFinishingSendReloadsTheAppendedMessage
+{
+    DemoMessagesViewController *controller = [DemoMessagesViewController messagesViewController];
+    [controller loadViewIfNeeded];
+    [controller.demoData.messages removeAllObjects];
+    [controller.collectionView reloadData];
+    XCTAssertEqual([controller.collectionView numberOfItemsInSection:0], 0);
+    [controller.demoData.messages addObject:[JSQMessage messageWithSenderId:controller.senderId
+                                                                displayName:controller.senderDisplayName
+                                                                       text:@"First"]];
+    [controller finishSendingMessageAnimated:NO];
+    XCTAssertEqual([controller.collectionView numberOfItemsInSection:0], 1);
+    XCTAssertNoThrow([controller scrollToBottomAnimated:NO]);
+}
+
 @end

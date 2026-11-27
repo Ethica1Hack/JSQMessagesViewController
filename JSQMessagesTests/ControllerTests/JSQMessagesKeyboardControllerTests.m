@@ -43,4 +43,24 @@
                                                                    delegate:nil], @"Invalid init should throw");
 }
 
+- (void)testListeningRestoresScrollConfigurationAndPreservesCustomAccessory
+{
+    UIView *view = [UIView new];
+    UIScrollView *scroll = [UIScrollView new];
+    scroll.keyboardDismissMode = UIScrollViewKeyboardDismissModeOnDrag;
+    UITextView *composer = [UITextView new];
+    UIView *accessory = [UIView new];
+    composer.inputAccessoryView = accessory;
+    JSQMessagesKeyboardController *keyboard = [[JSQMessagesKeyboardController alloc]
+        initWithTextView:composer contextView:view panGestureRecognizer:scroll.panGestureRecognizer delegate:nil];
+    [keyboard beginListeningForKeyboard];
+    [keyboard beginListeningForKeyboard];
+    XCTAssertEqual(scroll.keyboardDismissMode, UIScrollViewKeyboardDismissModeInteractive);
+    [keyboard endListeningForKeyboard];
+    [keyboard endListeningForKeyboard];
+    XCTAssertEqual(scroll.keyboardDismissMode, UIScrollViewKeyboardDismissModeOnDrag);
+    XCTAssertEqual(composer.inputAccessoryView, accessory);
+    XCTAssertTrue(CGRectIsNull(keyboard.currentKeyboardFrame));
+}
+
 @end

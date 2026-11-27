@@ -50,4 +50,17 @@
     XCTAssertEqualObjects(outgoingCellId, NSStringFromClass([JSQMessagesCollectionViewCellOutgoing class]));
 }
 
+- (void)testReusingOldCellLeavesTransferredMediaInNewCell
+{
+    JSQMessagesCollectionViewCell *oldCell = [[JSQMessagesCollectionViewCellIncoming.nib instantiateWithOwner:nil options:nil] firstObject];
+    JSQMessagesCollectionViewCell *newCell = [[JSQMessagesCollectionViewCellIncoming.nib instantiateWithOwner:nil options:nil] firstObject];
+    UIView *media = [UIView new];
+    oldCell.mediaView = media;
+    newCell.mediaView = media;
+    [oldCell prepareForReuse];
+    XCTAssertEqual(media.superview, newCell.messageBubbleContainerView);
+    newCell.mediaView = nil;
+    XCTAssertNil(media.superview);
+}
+
 @end

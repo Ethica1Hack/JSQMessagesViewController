@@ -6,7 +6,10 @@
 //  Copyright © 2016 MacMeDan. All rights reserved.
 //
 
+import Foundation
+#if canImport(JSQMessagesViewController)
 import JSQMessagesViewController
+#endif
 
 // Create Names to display
 let DisplayNameSquires = "Jesse Squires"
@@ -29,11 +32,11 @@ var convo = Conversation(firstName: "Steave", lastName: "Jobs", preferredName:  
 
 var conversation = [JSQMessage]()
 
-let message = JSQMessage(senderId: AvatarIdCook, displayName: DisplayNameCook, text: "What is this Black Majic?")
-let message2 = JSQMessage(senderId: AvatarIDSquires, displayName: DisplayNameSquires, text: "It is simple, elegant, and easy to use. There are super sweet default settings, but you can customize like crazy")
-let message3 = JSQMessage(senderId: AvatarIdWoz, displayName: DisplayNameWoz, text: "It even has data detectors. You can call me tonight. My cell number is 123-456-7890. My website is www.hexedbits.com.")
-let message4 = JSQMessage(senderId: AvatarIdJobs, displayName: DisplayNameJobs, text: "JSQMessagesViewController is nearly an exact replica of the iOS Messages App. And perhaps, better.")
-let message5 = JSQMessage(senderId: AvatarIDLeonard, displayName: DisplayNameLeonard, text: "It is unit-tested, free, open-source, and documented.")
+let message: JSQMessage = JSQMessage(senderId: AvatarIdCook, senderDisplayName: DisplayNameCook, date: Date(), text: "What is this Black Majic?")
+let message2: JSQMessage = JSQMessage(senderId: AvatarIDSquires, senderDisplayName: DisplayNameSquires, date: Date(), text: "It is simple, elegant, and easy to use. There are super sweet default settings, but you can customize like crazy")
+let message3: JSQMessage = JSQMessage(senderId: AvatarIdWoz, senderDisplayName: DisplayNameWoz, date: Date(), text: "It even has data detectors. You can call me tonight. My cell number is 123-456-7890. My website is www.hexedbits.com.")
+let message4: JSQMessage = JSQMessage(senderId: AvatarIdJobs, senderDisplayName: DisplayNameJobs, date: Date(), text: "JSQMessagesViewController is nearly an exact replica of the iOS Messages App. And perhaps, better.")
+let message5: JSQMessage = JSQMessage(senderId: AvatarIDLeonard, senderDisplayName: DisplayNameLeonard, date: Date(), text: "It is unit-tested, free, open-source, and documented.")
 
 func makeConversation()->[JSQMessage]{
     conversation = [message, message2,message3, message4, message5]

@@ -68,6 +68,7 @@
 
 - (void)setAppliesMediaViewMaskAsOutgoing:(BOOL)appliesMediaViewMaskAsOutgoing
 {
+    if (self.appliesMediaViewMaskAsOutgoing == appliesMediaViewMaskAsOutgoing) { return; }
     [super setAppliesMediaViewMaskAsOutgoing:appliesMediaViewMaskAsOutgoing];
     _cachedVideoImageView = nil;
 }

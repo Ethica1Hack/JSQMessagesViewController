@@ -108,6 +108,7 @@
 
 - (void)setAppliesMediaViewMaskAsOutgoing:(BOOL)appliesMediaViewMaskAsOutgoing
 {
+    if (self.appliesMediaViewMaskAsOutgoing == appliesMediaViewMaskAsOutgoing) { return; }
     [super setAppliesMediaViewMaskAsOutgoing:appliesMediaViewMaskAsOutgoing];
     _cachedMediaView = nil;
 }
@@ -116,11 +117,11 @@
 
 - (void)startProgressTimer
 {
-    self.progressTimer = [NSTimer scheduledTimerWithTimeInterval:0.1
-                                                          target:self
-                                                        selector:@selector(updateProgressTimer:)
-                                                        userInfo:nil
-                                                         repeats:YES];
+    [self stopProgressTimer];
+    __weak typeof(self) weakSelf = self;
+    self.progressTimer = [NSTimer scheduledTimerWithTimeInterval:0.1 repeats:YES block:^(NSTimer *timer) {
+        [weakSelf updateProgressTimer:timer];
+    }];
 }
 
 - (void)stopProgressTimer
@@ -131,7 +132,7 @@
 
 - (void)updateProgressTimer:(NSTimer *)sender
 {
-    if (self.audioPlayer.playing) {
+    if (self.audioPlayer.playing && self.audioPlayer.duration > 0) {
         self.progressView.progress = self.audioPlayer.currentTime / self.audioPlayer.duration;
         self.progressLabel.text = [self timestampString:self.audioPlayer.currentTime
                                             forDuration:self.audioPlayer.duration];
@@ -156,7 +157,7 @@
         return [NSString stringWithFormat:@"%d:%02d", (int)currentTime / 60, (int)currentTime % 60];
     }
 
-    return [NSString stringWithFormat:@"%d:%02d:%02d", (int)currentTime / 3600, (int)currentTime / 60, (int)currentTime % 60];
+    return [NSString stringWithFormat:@"%d:%02d:%02d", (int)currentTime / 3600, ((int)currentTime / 60) % 60, (int)currentTime % 60];
 }
 
 - (void)onPlayButton:(UIButton *)sender
@@ -164,7 +165,7 @@
     NSString *category = [AVAudioSession sharedInstance].category;
     AVAudioSessionCategoryOptions options = [AVAudioSession sharedInstance].categoryOptions;
 
-    if (category != self.audioViewAttributes.audioCategory || options != self.audioViewAttributes.audioCategoryOptions) {
+    if (![category isEqualToString:self.audioViewAttributes.audioCategory] || options != self.audioViewAttributes.audioCategoryOptions) {
         NSError *error = nil;
         [[AVAudioSession sharedInstance] setCategory:self.audioViewAttributes.audioCategory
                                          withOptions:self.audioViewAttributes.audioCategoryOptions
@@ -180,6 +181,7 @@
         [self.audioPlayer stop];
     }
     else {
+        if (![self.audioPlayer play]) { return; }
         // fade the button from play to pause
         [UIView transitionWithView:self.playButton
                           duration:.2
@@ -190,7 +192,6 @@
                         completion:nil];
 
         [self startProgressTimer];
-        [self.audioPlayer play];
     }
 }
 
@@ -352,7 +353,12 @@
 - (instancetype)initWithCoder:(NSCoder *)aDecoder
 {
     NSData *data = [aDecoder decodeObjectForKey:NSStringFromSelector(@selector(audioData))];
-    return [self initWithData:data];
+    self = [self initWithData:data];
+    NSString *maskKey = NSStringFromSelector(@selector(appliesMediaViewMaskAsOutgoing));
+    if (self && [aDecoder containsValueForKey:maskKey]) {
+        self.appliesMediaViewMaskAsOutgoing = [aDecoder decodeBoolForKey:maskKey];
+    }
+    return self;
 }
 
 - (void)encodeWithCoder:(NSCoder *)aCoder

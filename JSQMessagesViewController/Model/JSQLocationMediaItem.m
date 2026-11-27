@@ -24,6 +24,7 @@
 
 @interface JSQLocationMediaItem ()
 
+@property (strong, atomic) NSObject *snapshotRequest;
 @property (strong, nonatomic) UIImage *cachedMapSnapshotImage;
 
 @property (strong, nonatomic) UIImageView *cachedMapImageView;
@@ -59,8 +60,9 @@
 
 - (void)setAppliesMediaViewMaskAsOutgoing:(BOOL)appliesMediaViewMaskAsOutgoing
 {
+    if (self.appliesMediaViewMaskAsOutgoing == appliesMediaViewMaskAsOutgoing) { return; }
     [super setAppliesMediaViewMaskAsOutgoing:appliesMediaViewMaskAsOutgoing];
-    _cachedMapSnapshotImage = nil;
+    // Direction affects the view mask, not the snapshot pixels.
     _cachedMapImageView = nil;
 }
 
@@ -68,22 +70,32 @@
 
 - (void)setLocation:(CLLocation *)location withCompletionHandler:(JSQLocationMediaItemCompletionBlock)completion
 {
+    if (!location || !CLLocationCoordinate2DIsValid(location.coordinate)) {
+        [self setLocation:nil region:(MKCoordinateRegion){0} withCompletionHandler:completion];
+        return;
+    }
     [self setLocation:location region:MKCoordinateRegionMakeWithDistance(location.coordinate, 500.0, 500.0) withCompletionHandler:completion];
 }
 
 - (void)setLocation:(CLLocation *)location region:(MKCoordinateRegion)region withCompletionHandler:(JSQLocationMediaItemCompletionBlock)completion
 {
-    _location = [location copy];
-    _cachedMapSnapshotImage = nil;
-    _cachedMapImageView = nil;
-    
-    if (_location == nil) {
-        return;
+    @synchronized (self) {
+        self.snapshotRequest = [NSObject new];
+        _location = [location copy];
+        _cachedMapSnapshotImage = nil;
+        _cachedMapImageView = nil;
+
+        if (_location == nil || !CLLocationCoordinate2DIsValid(_location.coordinate) ||
+            !CLLocationCoordinate2DIsValid(region.center) ||
+            !(region.span.latitudeDelta > 0 && region.span.latitudeDelta <= 180) ||
+            !(region.span.longitudeDelta > 0 && region.span.longitudeDelta <= 360)) {
+            return;
+        }
+
+        [self createMapViewSnapshotForLocation:_location
+                              coordinateRegion:region
+                         withCompletionHandler:completion];
     }
-    
-    [self createMapViewSnapshotForLocation:_location
-                          coordinateRegion:region
-                     withCompletionHandler:completion];
 }
 
 - (void)createMapViewSnapshotForLocation:(CLLocation *)location
@@ -99,13 +111,21 @@
     
     MKMapSnapshotter *snapShotter = [[MKMapSnapshotter alloc] initWithOptions:options];
     
-    [snapShotter startWithQueue:dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0)
+    NSObject *request = self.snapshotRequest;
+    __weak typeof(self) weakSelf = self;
+    [snapShotter startWithQueue:dispatch_get_main_queue()
               completionHandler:^(MKMapSnapshot *snapshot, NSError *error) {
+                  __strong typeof(weakSelf) item = weakSelf;
                   if (snapshot == nil) {
                       NSLog(@"%s Error creating map snapshot: %@", __PRETTY_FUNCTION__, error);
                       return;
                   }
                   
+                  if (!item || item.snapshotRequest != request) {
+                      if (completion) { completion(); }
+                      return;
+                  }
+
                   MKAnnotationView *pin = [[MKPinAnnotationView alloc] initWithAnnotation:nil reuseIdentifier:nil];
                   CGPoint coordinatePoint = [snapshot pointForCoordinate:location.coordinate];
                   UIImage *image = snapshot.image;
@@ -113,14 +133,22 @@
                   coordinatePoint.x += pin.centerOffset.x - (CGRectGetWidth(pin.bounds) / 2.0);
                   coordinatePoint.y += pin.centerOffset.y - (CGRectGetHeight(pin.bounds) / 2.0);
                   
-                  UIGraphicsBeginImageContextWithOptions(image.size, YES, image.scale);
-                  {
+                  if (image.size.width <= 0 || image.size.height <= 0) { return; }
+                  UIGraphicsImageRendererFormat *format = [UIGraphicsImageRendererFormat preferredFormat];
+                  format.scale = image.scale;
+                  format.opaque = YES;
+                  format.preferredRange = UIGraphicsImageRendererFormatRangeStandard;
+                  UIGraphicsImageRenderer *renderer = [[UIGraphicsImageRenderer alloc] initWithSize:image.size format:format];
+                  UIImage *renderedImage = [renderer imageWithActions:^(UIGraphicsImageRendererContext *context) {
                       [image drawAtPoint:CGPointZero];
                       [pin.image drawAtPoint:coordinatePoint];
-                      self.cachedMapSnapshotImage = UIGraphicsGetImageFromCurrentImageContext();
+                  }];
+                  @synchronized (item) {
+                      if (item.snapshotRequest == request) {
+                          item.cachedMapSnapshotImage = renderedImage;
+                      }
                   }
-                  UIGraphicsEndImageContext();
-                  
+
                   if (completion) {
                       dispatch_async(dispatch_get_main_queue(), completion);
                   }

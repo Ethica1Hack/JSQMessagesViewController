@@ -21,6 +21,7 @@
 #import "JSQMessagesMediaViewBubbleImageMasker.h"
 
 @interface JSQMediaItem ()
+@property (strong, nonatomic) id memoryWarningObserver;
 @property (strong, nonatomic, nullable) UIView *cachedPlaceholderView;
 @end
 
@@ -39,7 +40,7 @@
         _cachedPlaceholderView = nil;
 
         __weak typeof(self) weakSelf = self;
-        [[NSNotificationCenter defaultCenter] addObserverForName:UIApplicationDidReceiveMemoryWarningNotification
+        _memoryWarningObserver = [[NSNotificationCenter defaultCenter] addObserverForName:UIApplicationDidReceiveMemoryWarningNotification
                                                           object:nil
                                                            queue:[NSOperationQueue mainQueue]
                                                       usingBlock:^(NSNotification * _Nonnull note) {
@@ -50,7 +51,9 @@
 }
 
 - (void)dealloc {
-    [[NSNotificationCenter defaultCenter] removeObserver:self];
+    if (_memoryWarningObserver) {
+        [[NSNotificationCenter defaultCenter] removeObserver:_memoryWarningObserver];
+    }
 }
 
 #pragma mark - Property Setters
@@ -132,11 +135,8 @@
 #pragma mark - NSCoding
 
 - (instancetype)initWithCoder:(NSCoder *)aDecoder {
-    self = [super init];
-    if (self) {
-        _appliesMediaViewMaskAsOutgoing = [aDecoder decodeBoolForKey:NSStringFromSelector(@selector(appliesMediaViewMaskAsOutgoing))];
-    }
-    return self;
+    BOOL outgoing = [aDecoder decodeBoolForKey:NSStringFromSelector(@selector(appliesMediaViewMaskAsOutgoing))];
+    return [self initWithMaskAsOutgoing:outgoing];
 }
 
 - (void)encodeWithCoder:(NSCoder *)aCoder {

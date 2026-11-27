@@ -1,12 +1,11 @@
-source 'https://github.com/CocoaPods/Specs.git'
+platform :ios, '18.0'
+project 'JSQMessages.xcodeproj'
 
-platform :ios, '7.0'
-
-# ignore all warnings from all pods
 inhibit_all_warnings!
-
-pod 'JSQSystemSoundPlayer'
-
-target :JSQMessagesTests, :exclusive => true do
+target 'JSQMessages' do
+  pod 'JSQSystemSoundPlayer'
+  target 'JSQMessagesTests' do
+    inherit! :search_paths
     pod 'OCMock'
+  end
 end

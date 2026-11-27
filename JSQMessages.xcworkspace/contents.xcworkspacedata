@@ -4,4 +4,5 @@
    <FileRef
       location = "group:JSQMessages.xcodeproj">
    </FileRef>
+   <FileRef location = "group:SwiftExample/SwiftExample-Local.xcodeproj"/>
 </Workspace>

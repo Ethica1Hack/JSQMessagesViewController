@@ -197,7 +197,7 @@
             if ([copyMediaData isKindOfClass:[JSQPhotoMediaItem class]]) {
                 JSQPhotoMediaItem *photoItemCopy = [((JSQPhotoMediaItem *)copyMediaData) copy];
                 photoItemCopy.appliesMediaViewMaskAsOutgoing = NO;
-                newMediaAttachmentCopy = [UIImage imageWithCGImage:photoItemCopy.image.CGImage];
+                newMediaAttachmentCopy = photoItemCopy.image;
                 
                 /**
                  *  Set image to nil to simulate "downloading" the image
@@ -356,18 +356,26 @@
 {
     [self.inputToolbar.contentView.textView resignFirstResponder];
 
-    UIActionSheet *sheet = [[UIActionSheet alloc] initWithTitle:@"Media messages"
-                                                       delegate:self
-                                              cancelButtonTitle:@"Cancel"
-                                         destructiveButtonTitle:nil
-                                              otherButtonTitles:@"Send photo", @"Send location", @"Send video", @"Send audio", nil];
-    
-    [sheet showFromToolbar:self.inputToolbar];
+    UIAlertController *sheet = [UIAlertController alertControllerWithTitle:@"Media messages" message:nil
+                                                               preferredStyle:UIAlertControllerStyleActionSheet];
+    NSArray *titles = @[@"Send photo", @"Send location", @"Send video", @"Send audio"];
+    [titles enumerateObjectsUsingBlock:^(NSString *title, NSUInteger index, BOOL *stop) {
+        [sheet addAction:[UIAlertAction actionWithTitle:title style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) {
+            [self actionSheet:nil didDismissWithButtonIndex:(NSInteger)index];
+        }]];
+    }];
+    [sheet addAction:[UIAlertAction actionWithTitle:@"Cancel" style:UIAlertActionStyleCancel handler:^(UIAlertAction *action) {
+        [self actionSheet:nil didDismissWithButtonIndex:-1];
+    }]];
+    UIView *anchor = sender ?: self.inputToolbar;
+    sheet.popoverPresentationController.sourceView = anchor;
+    sheet.popoverPresentationController.sourceRect = anchor.bounds;
+    [self presentViewController:sheet animated:YES completion:nil];
 }
 
 - (void)actionSheet:(UIActionSheet *)actionSheet didDismissWithButtonIndex:(NSInteger)buttonIndex
 {
-    if (buttonIndex == actionSheet.cancelButtonIndex) {
+    if (buttonIndex < 0 || (actionSheet && buttonIndex == actionSheet.cancelButtonIndex)) {
         [self.inputToolbar.contentView.textView becomeFirstResponder];
         return;
     }
@@ -592,12 +600,10 @@
 {
     NSLog(@"Custom action received! Sender: %@", sender);
 
-    [[[UIAlertView alloc] initWithTitle:@"Custom Action"
-                               message:nil
-                              delegate:nil
-                     cancelButtonTitle:@"OK"
-                      otherButtonTitles:nil]
-     show];
+    UIAlertController *alert = [UIAlertController alertControllerWithTitle:@"Custom Action" message:nil
+                                                               preferredStyle:UIAlertControllerStyleAlert];
+    [alert addAction:[UIAlertAction actionWithTitle:@"OK" style:UIAlertActionStyleDefault handler:nil]];
+    [self presentViewController:alert animated:YES completion:nil];
 }
 
 

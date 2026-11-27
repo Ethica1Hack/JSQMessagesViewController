@@ -27,6 +27,7 @@
 
 + (JSQMessagesAvatarImage *)avatarImageWithPlaceholder:(UIImage *)placeholderImage diameter:(NSUInteger)diameter
 {
+    if (diameter == 0) { return nil; }
     UIImage *circlePlaceholderImage = [JSQMessagesAvatarImageFactory jsq_circularImage:placeholderImage
                                                                           withDiameter:diameter
                                                                       highlightedColor:nil];
@@ -36,6 +37,7 @@
 
 + (JSQMessagesAvatarImage *)avatarImageWithImage:(UIImage *)image diameter:(NSUInteger)diameter
 {
+    if (diameter == 0) { return nil; }
     UIImage *avatar = [JSQMessagesAvatarImageFactory circularAvatarImage:image withDiameter:diameter];
     UIImage *highlightedAvatar = [JSQMessagesAvatarImageFactory circularAvatarHighlightedImage:image withDiameter:diameter];
 
@@ -64,6 +66,7 @@
                                                    font:(UIFont *)font
                                                diameter:(NSUInteger)diameter
 {
+    if (diameter == 0) { return nil; }
     UIImage *avatarImage = [JSQMessagesAvatarImageFactory jsq_imageWitInitials:userInitials
                                                                backgroundColor:backgroundColor
                                                                      textColor:textColor
@@ -91,7 +94,7 @@
     NSParameterAssert(backgroundColor != nil);
     NSParameterAssert(textColor != nil);
     NSParameterAssert(font != nil);
-    NSParameterAssert(diameter > 0);
+    if (diameter == 0) { return nil; }
 
     CGRect frame = CGRectMake(0.0f, 0.0f, diameter, diameter);
 
@@ -109,20 +112,17 @@
     CGFloat dx = frameMidPoint.x - textFrameMidPoint.x;
     CGFloat dy = frameMidPoint.y - textFrameMidPoint.y;
     CGPoint drawPoint = CGPointMake(dx, dy);
-    UIImage *image = nil;
-
-    UIGraphicsBeginImageContextWithOptions(frame.size, NO, [UIScreen mainScreen].scale);
-    {
-        CGContextRef context = UIGraphicsGetCurrentContext();
+    UIGraphicsImageRendererFormat *format = [UIGraphicsImageRendererFormat preferredFormat];
+    format.opaque = NO;
+    format.preferredRange = UIGraphicsImageRendererFormatRangeStandard;
+    UIGraphicsImageRenderer *renderer = [[UIGraphicsImageRenderer alloc] initWithSize:frame.size format:format];
+    UIImage *image = [renderer imageWithActions:^(UIGraphicsImageRendererContext *rendererContext) {
+        CGContextRef context = rendererContext.CGContext;
 
         CGContextSetFillColorWithColor(context, backgroundColor.CGColor);
         CGContextFillRect(context, frame);
         [initials drawAtPoint:drawPoint withAttributes:attributes];
-
-        image = UIGraphicsGetImageFromCurrentImageContext();
-
-    }
-    UIGraphicsEndImageContext();
+    }];
 
     return [JSQMessagesAvatarImageFactory jsq_circularImage:image withDiameter:diameter highlightedColor:nil];
 }
@@ -130,14 +130,15 @@
 + (UIImage *)jsq_circularImage:(UIImage *)image withDiameter:(NSUInteger)diameter highlightedColor:(UIColor *)highlightedColor
 {
     NSParameterAssert(image != nil);
-    NSParameterAssert(diameter > 0);
+    if (diameter == 0) { return nil; }
 
     CGRect frame = CGRectMake(0.0f, 0.0f, diameter, diameter);
-    UIImage *newImage = nil;
-
-    UIGraphicsBeginImageContextWithOptions(frame.size, NO, [UIScreen mainScreen].scale);
-    {
-        CGContextRef context = UIGraphicsGetCurrentContext();
+    UIGraphicsImageRendererFormat *format = [UIGraphicsImageRendererFormat preferredFormat];
+    format.opaque = NO;
+    format.preferredRange = UIGraphicsImageRendererFormatRangeStandard;
+    UIGraphicsImageRenderer *renderer = [[UIGraphicsImageRenderer alloc] initWithSize:frame.size format:format];
+    UIImage *newImage = [renderer imageWithActions:^(UIGraphicsImageRendererContext *rendererContext) {
+        CGContextRef context = rendererContext.CGContext;
 
         UIBezierPath *imgPath = [UIBezierPath bezierPathWithOvalInRect:frame];
         [imgPath addClip];
@@ -147,11 +148,7 @@
             CGContextSetFillColorWithColor(context, highlightedColor.CGColor);
             CGContextFillEllipseInRect(context, frame);
         }
-
-        newImage = UIGraphicsGetImageFromCurrentImageContext();
-        
-    }
-    UIGraphicsEndImageContext();
+    }];
     
     return newImage;
 }

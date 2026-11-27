@@ -73,4 +73,18 @@
     XCTAssertNotNil([item mediaView], @"Media view should NOT be nil once item has media data");
 }
 
+- (void)testPhotoViewIsReusedUntilDirectionOrMemoryPressureChanges
+{
+    JSQPhotoMediaItem *item = [[JSQPhotoMediaItem alloc] initWithImage:[UIImage imageNamed:@"demo_avatar_jobs"]];
+    UIView *outgoing = item.mediaView;
+    XCTAssertNotNil(outgoing);
+    item.appliesMediaViewMaskAsOutgoing = YES;
+    XCTAssertEqual(item.mediaView, outgoing);
+    item.appliesMediaViewMaskAsOutgoing = NO;
+    UIView *incoming = item.mediaView;
+    XCTAssertNotEqual(incoming, outgoing);
+    [[NSNotificationCenter defaultCenter] postNotificationName:UIApplicationDidReceiveMemoryWarningNotification object:nil];
+    XCTAssertNotEqual(item.mediaView, incoming);
+}
+
 @end

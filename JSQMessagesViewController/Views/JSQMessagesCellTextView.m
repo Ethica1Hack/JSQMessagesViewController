@@ -44,14 +44,13 @@
 
 - (void)setSelectedRange:(NSRange)selectedRange
 {
-    //  attempt to prevent selecting text
-    [super setSelectedRange:NSMakeRange(NSNotFound, 0)];
+    // Keep the selection collapsed and inside the text storage.
+    [super setSelectedRange:NSMakeRange(MIN(selectedRange.location, self.textStorage.length), 0)];
 }
 
 - (NSRange)selectedRange
 {
-    //  attempt to prevent selecting text
-    return NSMakeRange(NSNotFound, NSNotFound);
+    return [super selectedRange];
 }
 
 - (BOOL)gestureRecognizerShouldBegin:(UIGestureRecognizer *)gestureRecognizer

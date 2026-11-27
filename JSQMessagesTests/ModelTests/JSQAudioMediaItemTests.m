@@ -12,6 +12,10 @@
 
 #import "JSQAudioMediaItem.h"
 
+@interface JSQAudioMediaItem (TimerTests)
+- (void)startProgressTimer;
+@end
+
 @interface JSQAudioMediaItemTests : XCTestCase
 
 @end
@@ -72,6 +76,36 @@
     item.audioData = [NSData dataWithContentsOfFile:sample];
     
     XCTAssertNotNil([item mediaView], @"Media view should NOT be nil once item has media data");
+}
+
+- (void)testProgressTimerAllowsAudioItemToDeallocate
+{
+    __weak JSQAudioMediaItem *releasedItem;
+    NSTimer *latestTimer;
+    @autoreleasepool {
+        JSQAudioMediaItem *item = [JSQAudioMediaItem new];
+        releasedItem = item;
+        [item startProgressTimer];
+        NSTimer *firstTimer = [item valueForKey:@"progressTimer"];
+        [item startProgressTimer];
+        latestTimer = [item valueForKey:@"progressTimer"];
+        XCTAssertFalse(firstTimer.valid);
+        XCTAssertTrue(latestTimer.valid);
+    }
+    XCTAssertNil(releasedItem);
+    XCTAssertFalse(latestTimer.valid);
+}
+
+- (void)testArchiveRestoresIncomingAudio
+{
+    NSData *payload = [@"audio" dataUsingEncoding:NSUTF8StringEncoding];
+    JSQAudioMediaItem *item = [[JSQAudioMediaItem alloc] initWithData:payload];
+    item.appliesMediaViewMaskAsOutgoing = NO;
+    NSData *archive = [NSKeyedArchiver archivedDataWithRootObject:item];
+    JSQAudioMediaItem *restored = [NSKeyedUnarchiver unarchiveObjectWithData:archive];
+    XCTAssertNotNil(restored);
+    XCTAssertEqualObjects(restored.audioData, payload);
+    XCTAssertFalse(restored.appliesMediaViewMaskAsOutgoing);
 }
 
 @end

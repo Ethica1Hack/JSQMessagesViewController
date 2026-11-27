@@ -168,6 +168,7 @@ static NSMutableSet *jsqMessagesCollectionViewCellActions = nil;
     self.textView.text = nil;
     self.textView.attributedText = nil;
 
+    if (_mediaView) { self.mediaView = nil; }
     self.avatarImageView.image = nil;
     self.avatarImageView.highlightedImage = nil;
 }
@@ -213,7 +214,7 @@ static NSMutableSet *jsqMessagesCollectionViewCellActions = nil;
     }
     
     // Apply different font size to emoji characters
-      if ([self stringContainsOnlyEmoji:self.textView.text] && !(self.textView.text.length > 7)) {
+      if (self.textView.attributedText.length > 0 && [self stringContainsOnlyEmoji:self.textView.text] && !(self.textView.text.length > 7)) {
           UIFont *messageBubbleFont = customAttributes.messageBubbleFont;
             CGFloat emojiFontSize = messageBubbleFont.pointSize + 31; // Adjust the value as needed
             UIFont *emojiFont = [UIFont fontWithName:messageBubbleFont.fontName size:emojiFontSize];
@@ -380,7 +381,7 @@ static NSMutableSet *jsqMessagesCollectionViewCellActions = nil;
 {
     if ([jsqMessagesCollectionViewCellActions containsObject:NSStringFromSelector(anInvocation.selector)]) {
         __unsafe_unretained id sender;
-        [anInvocation getArgument:&sender atIndex:0];
+        [anInvocation getArgument:&sender atIndex:2];
         [self.delegate messagesCollectionViewCell:self didPerformAction:anInvocation.selector withSender:sender];
     }
     else {
@@ -438,6 +439,12 @@ static NSMutableSet *jsqMessagesCollectionViewCellActions = nil;
 
 - (void)setMediaView:(UIView *)mediaView
 {
+    UIView *container = self.messageBubbleContainerView;
+    if (_mediaView == mediaView && mediaView.superview == container) { return; }
+    if (_mediaView.superview == container) { [_mediaView removeFromSuperview]; }
+    _mediaView = nil;
+    if (!mediaView) { return; }
+
     [self.messageBubbleImageView removeFromSuperview];
     [self.textView removeFromSuperview];
 
@@ -447,17 +454,6 @@ static NSMutableSet *jsqMessagesCollectionViewCellActions = nil;
     [self.messageBubbleContainerView addSubview:mediaView];
     [self.messageBubbleContainerView jsq_pinAllEdgesOfSubview:mediaView];
     _mediaView = mediaView;
-
-    //  because of cell re-use (and caching media views, if using built-in library media item)
-    //  we may have dequeued a cell with a media view and add this one on top
-    //  thus, remove any additional subviews hidden behind the new media view
-    dispatch_async(dispatch_get_main_queue(), ^{
-        [self.messageBubbleContainerView.subviews enumerateObjectsUsingBlock:^(UIView *subview, NSUInteger index, BOOL *stop) {
-            if (subview != _mediaView) {
-                [subview removeFromSuperview];
-            }
-        }];
-    });
 }
 
 #pragma mark - Getters
