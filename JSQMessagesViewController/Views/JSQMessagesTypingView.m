@@ -16,7 +16,6 @@
 //
 
 #import "JSQMessagesTypingView.h"
-#import <QuartzCore/QuartzCore.h>
 
 
 @interface JSQMessagesTypingView()

@@ -88,6 +88,8 @@ NS_ASSUME_NONNULL_BEGIN
 - (void)prepareForResettingLayout:(JSQMessagesCollectionViewFlowLayout *)layout
 {
     [self.cache removeAllObjects];
+    [self.emojiCache removeAllObjects];
+    self.layoutWidthForFixedWidthBubbles = 0.0f;
 }
 
 - (void)resetBubbleSizeCacheForMessageData:(id<JSQMessageData>)messageData
@@ -128,7 +130,7 @@ NS_ASSUME_NONNULL_BEGIN
         horizontalInsets;
 
         CGRect textRect =
-        [messageData.text boundingRectWithSize:CGSizeMake(maxTextWidth, CGFLOAT_MAX)
+        [messageData.text boundingRectWithSize:CGSizeMake(MAX(1.0f, maxTextWidth), CGFLOAT_MAX)
                                        options:NSStringDrawingUsesLineFragmentOrigin | NSStringDrawingUsesFontLeading
                                     attributes:@{ NSFontAttributeName : layout.messageBubbleFont }
                                        context:nil];
@@ -146,7 +148,7 @@ NS_ASSUME_NONNULL_BEGIN
         MAX(textSize.width + horizontalInsets, self.minimumBubbleWidth) +
         self.additionalInset;
 
-        if ([self stringContainsOnlyEmoji:messageData.text] && messageData.text.length <= 7) {
+        if (messageData.text.length <= 7 && [self stringContainsOnlyEmoji:messageData.text]) {
             finalWidth += MAX(5.0f + textSize.width + horizontalInsets,
                               self.minimumBubbleWidth);
         }
@@ -162,6 +164,9 @@ NS_ASSUME_NONNULL_BEGIN
 
 - (BOOL)stringContainsOnlyEmoji:(NSString *)string
 {
+    if (string.length == 0) {
+        return NO;
+    }
     NSNumber *cached = [self.emojiCache objectForKey:string];
     if (cached) {
         return cached.boolValue;

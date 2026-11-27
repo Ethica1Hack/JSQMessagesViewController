@@ -17,6 +17,7 @@
 //
 
 #import "JSQMessagesCollectionViewCell.h"
+#import "JSQMessageMediaData.h"
 
 #import "JSQMessagesCollectionViewCellIncoming.h"
 #import "JSQMessagesCollectionViewCellOutgoing.h"
@@ -24,12 +25,25 @@
 
 #import "UIView+JSQMessages.h"
 #import "UIDevice+JSQMessages.h"
+#import <objc/runtime.h>
 
 
 static NSMutableSet *jsqMessagesCollectionViewCellActions = nil;
+static char JSQDetachedMediaHostKey;
 
 
-@interface JSQMessagesCollectionViewCell ()
+// Media items may attach actions to their view's superview after the cell has been configured.
+@interface JSQMessagesCellMediaHostView : UIView
+@property (weak, nonatomic) UIView *itemView;
+@property (strong, nonatomic) id<JSQMessageMediaData> mediaItem;
+@end
+
+@implementation JSQMessagesCellMediaHostView
+@end
+
+@interface JSQMessagesCollectionViewCell () <UIGestureRecognizerDelegate>
+
+@property (weak, nonatomic) JSQMessagesCellMediaHostView *mediaHostView;
 
 @property (weak, nonatomic) IBOutlet JSQMessagesLabel *cellTopLabel;
 @property (weak, nonatomic) IBOutlet JSQMessagesLabel *messageBubbleTopLabel;
@@ -132,6 +146,7 @@ static NSMutableSet *jsqMessagesCollectionViewCellActions = nil;
     self.textView.scrollEnabled = NO;
     //iOS17+ fix end coding
     UITapGestureRecognizer *tap = [[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(jsq_handleTapGesture:)];
+    tap.delegate = self;
     [self addGestureRecognizer:tap];
     self.tapGestureRecognizer = tap;
 }
@@ -146,7 +161,7 @@ static NSMutableSet *jsqMessagesCollectionViewCellActions = nil;
 
     _textView = nil;
     _messageBubbleImageView = nil;
-    _mediaView = nil;
+    _mediaHostView = nil;
 
     _avatarImageView = nil;
 
@@ -159,6 +174,9 @@ static NSMutableSet *jsqMessagesCollectionViewCellActions = nil;
 - (void)prepareForReuse
 {
     [super prepareForReuse];
+    if (self.mediaHostView) {
+        self.mediaView = nil;
+    }
 
     self.cellTopLabel.text = nil;
     self.messageBubbleTopLabel.text = nil;
@@ -168,7 +186,6 @@ static NSMutableSet *jsqMessagesCollectionViewCellActions = nil;
     self.textView.text = nil;
     self.textView.attributedText = nil;
 
-    if (_mediaView) { self.mediaView = nil; }
     self.avatarImageView.image = nil;
     self.avatarImageView.highlightedImage = nil;
 }
@@ -214,7 +231,7 @@ static NSMutableSet *jsqMessagesCollectionViewCellActions = nil;
     }
     
     // Apply different font size to emoji characters
-      if (self.textView.attributedText.length > 0 && [self stringContainsOnlyEmoji:self.textView.text] && !(self.textView.text.length > 7)) {
+      if ([self stringContainsOnlyEmoji:self.textView.text] && !(self.textView.text.length > 7)) {
           UIFont *messageBubbleFont = customAttributes.messageBubbleFont;
             CGFloat emojiFontSize = messageBubbleFont.pointSize + 31; // Adjust the value as needed
             UIFont *emojiFont = [UIFont fontWithName:messageBubbleFont.fontName size:emojiFontSize];
@@ -234,6 +251,9 @@ static NSMutableSet *jsqMessagesCollectionViewCellActions = nil;
 }
 
 - (BOOL)stringContainsOnlyEmoji:(NSString *)string {
+    if (string.length == 0) {
+        return NO;
+    }
     __block BOOL onlyEmoji = YES;
 
     [string enumerateSubstringsInRange:NSMakeRange(0, string.length)
@@ -381,7 +401,7 @@ static NSMutableSet *jsqMessagesCollectionViewCellActions = nil;
 {
     if ([jsqMessagesCollectionViewCellActions containsObject:NSStringFromSelector(anInvocation.selector)]) {
         __unsafe_unretained id sender;
-        [anInvocation getArgument:&sender atIndex:2];
+        [anInvocation getArgument:&sender atIndex:0];
         [self.delegate messagesCollectionViewCell:self didPerformAction:anInvocation.selector withSender:sender];
     }
     else {
@@ -437,23 +457,68 @@ static NSMutableSet *jsqMessagesCollectionViewCellActions = nil;
     [self jsq_updateConstraint:self.textViewMarginHorizontalSpaceConstraint withConstant:textViewFrameInsets.left];
 }
 
+- (void)jsq_displayMediaItem:(id<JSQMessageMediaData>)mediaItem
+{
+    self.mediaView = [mediaItem mediaView] ?: [mediaItem mediaPlaceholderView];
+    // Controls and gesture recognizers need their action target for the displayed item's lifetime.
+    self.mediaHostView.mediaItem = mediaItem;
+}
+
 - (void)setMediaView:(UIView *)mediaView
 {
-    UIView *container = self.messageBubbleContainerView;
-    if (_mediaView == mediaView && mediaView.superview == container) { return; }
-    if (_mediaView.superview == container) { [_mediaView removeFromSuperview]; }
-    _mediaView = nil;
-    if (!mediaView) { return; }
+    UIView *bubble = self.messageBubbleContainerView;
+    JSQMessagesCellMediaHostView *previousHost = self.mediaHostView;
+    if (mediaView && self.mediaView == mediaView) {
+        return;
+    }
+    if (previousHost && previousHost.superview == bubble) {
+        UIView *previousItem = previousHost.itemView;
+        previousHost.mediaItem = nil;
+        [previousHost removeFromSuperview];
+        if (previousItem.superview == previousHost) {
+            [previousItem removeFromSuperview];
+            // Keep sibling controls with a cached item between uses. The host no longer owns the item.
+            if (previousHost.subviews.count) {
+                objc_setAssociatedObject(previousItem, &JSQDetachedMediaHostKey, previousHost, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+            }
+        }
+    }
+    self.mediaHostView = nil;
+    if (!mediaView) {
+        return;
+    }
 
     [self.messageBubbleImageView removeFromSuperview];
     [self.textView removeFromSuperview];
 
-    [mediaView setTranslatesAutoresizingMaskIntoConstraints:NO];
-    mediaView.frame = self.messageBubbleContainerView.bounds;
+    // A cached item can move between cells. Move its sibling action views with it.
+    JSQMessagesCellMediaHostView *host = (JSQMessagesCellMediaHostView *)mediaView.superview;
+    if ([host isKindOfClass:JSQMessagesCellMediaHostView.class] && host.itemView == mediaView) {
+        [host removeFromSuperview];
+    } else {
+        host = objc_getAssociatedObject(mediaView, &JSQDetachedMediaHostKey);
+        if (host) {
+            objc_setAssociatedObject(mediaView, &JSQDetachedMediaHostKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        } else {
+            host = [[JSQMessagesCellMediaHostView alloc] initWithFrame:bubble.bounds];
+        }
+        host.itemView = mediaView;
+        mediaView.translatesAutoresizingMaskIntoConstraints = NO;
+        mediaView.frame = host.bounds;
+        [host insertSubview:mediaView atIndex:0];
+        [host jsq_pinAllEdgesOfSubview:mediaView];
+    }
+    host.frame = bubble.bounds;
+    host.translatesAutoresizingMaskIntoConstraints = NO;
+    [bubble insertSubview:host atIndex:0];
+    [bubble jsq_pinAllEdgesOfSubview:host];
+    self.mediaHostView = host;
+}
 
-    [self.messageBubbleContainerView addSubview:mediaView];
-    [self.messageBubbleContainerView jsq_pinAllEdgesOfSubview:mediaView];
-    _mediaView = mediaView;
+- (UIView *)mediaView
+{
+    JSQMessagesCellMediaHostView *host = self.mediaHostView;
+    return host.superview == self.messageBubbleContainerView ? host.itemView : nil;
 }
 
 #pragma mark - Getters
@@ -500,8 +565,33 @@ static NSMutableSet *jsqMessagesCollectionViewCellActions = nil;
     }
 }
 
+- (BOOL)jsq_shouldReceiveCellTapOnView:(UIView *)touchedView
+{
+    UIView *bubble = self.messageBubbleContainerView;
+    if (!self.mediaView || ![touchedView isDescendantOfView:bubble]) {
+        return YES;
+    }
+
+    // UIKit can hit a subview inside a button or a gesture-backed image.
+    for (UIView *view = touchedView; view && view != bubble.superview; view = view.superview) {
+        if ([view isKindOfClass:UIControl.class]) {
+            return NO;
+        }
+        for (UIGestureRecognizer *recognizer in view.gestureRecognizers) {
+            if (recognizer.enabled && [recognizer isKindOfClass:UITapGestureRecognizer.class]) {
+                return NO;
+            }
+        }
+    }
+    return YES;
+}
+
 - (BOOL)gestureRecognizer:(UIGestureRecognizer *)gestureRecognizer shouldReceiveTouch:(UITouch *)touch
 {
+    if (gestureRecognizer == self.tapGestureRecognizer) {
+        return [self jsq_shouldReceiveCellTapOnView:touch.view];
+    }
+
     CGPoint touchPt = [touch locationInView:self];
 
     if ([gestureRecognizer isKindOfClass:[UILongPressGestureRecognizer class]]) {

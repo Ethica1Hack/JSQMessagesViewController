@@ -59,6 +59,11 @@
 - (UIColor *)jsq_colorByDarkeningColorWithValue:(CGFloat)value
 {
     NSUInteger totalComponents = CGColorGetNumberOfComponents(self.CGColor);
+    CGColorSpaceModel model = CGColorSpaceGetModel(CGColorGetColorSpace(self.CGColor));
+    if (!((model == kCGColorSpaceModelMonochrome && totalComponents == 2) ||
+          (model == kCGColorSpaceModelRGB && totalComponents == 4))) {
+        return self;
+    }
     BOOL isGreyscale = (totalComponents == 2) ? YES : NO;
     
     CGFloat *oldComponents = (CGFloat *)CGColorGetComponents(self.CGColor);

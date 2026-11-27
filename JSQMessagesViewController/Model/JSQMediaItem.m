@@ -21,8 +21,8 @@
 #import "JSQMessagesMediaViewBubbleImageMasker.h"
 
 @interface JSQMediaItem ()
-@property (strong, nonatomic) id memoryWarningObserver;
 @property (strong, nonatomic, nullable) UIView *cachedPlaceholderView;
+@property (strong, nonatomic) id memoryWarningObserver;
 @end
 
 @implementation JSQMediaItem
@@ -39,21 +39,29 @@
         _appliesMediaViewMaskAsOutgoing = maskAsOutgoing;
         _cachedPlaceholderView = nil;
 
-        __weak typeof(self) weakSelf = self;
-        _memoryWarningObserver = [[NSNotificationCenter defaultCenter] addObserverForName:UIApplicationDidReceiveMemoryWarningNotification
-                                                          object:nil
-                                                           queue:[NSOperationQueue mainQueue]
-                                                      usingBlock:^(NSNotification * _Nonnull note) {
-            [weakSelf clearCachedMediaViews];
-        }];
+        [self jsq_observeMemoryWarnings];
     }
     return self;
 }
 
+- (void)jsq_observeMemoryWarnings
+{
+    __weak typeof(self) weakSelf = self;
+    NSNotificationCenter *center = [NSNotificationCenter defaultCenter];
+    _memoryWarningObserver = [center addObserverForName:UIApplicationDidReceiveMemoryWarningNotification
+                                                 object:nil
+                                                  queue:[NSOperationQueue mainQueue]
+                                             usingBlock:^(NSNotification *note) {
+        [weakSelf clearCachedMediaViews];
+    }];
+}
+
 - (void)dealloc {
+    NSNotificationCenter *center = [NSNotificationCenter defaultCenter];
     if (_memoryWarningObserver) {
-        [[NSNotificationCenter defaultCenter] removeObserver:_memoryWarningObserver];
+        [center removeObserver:_memoryWarningObserver];
     }
+    [center removeObserver:self];
 }
 
 #pragma mark - Property Setters
@@ -135,8 +143,12 @@
 #pragma mark - NSCoding
 
 - (instancetype)initWithCoder:(NSCoder *)aDecoder {
-    BOOL outgoing = [aDecoder decodeBoolForKey:NSStringFromSelector(@selector(appliesMediaViewMaskAsOutgoing))];
-    return [self initWithMaskAsOutgoing:outgoing];
+    self = [super init];
+    if (self) {
+        _appliesMediaViewMaskAsOutgoing = [aDecoder decodeBoolForKey:NSStringFromSelector(@selector(appliesMediaViewMaskAsOutgoing))];
+        [self jsq_observeMemoryWarnings];
+    }
+    return self;
 }
 
 - (void)encodeWithCoder:(NSCoder *)aCoder {

@@ -155,6 +155,7 @@ const CGFloat kJSQMessagesCollectionViewAvatarSizeDefault = 30.0f;
     
     NSParameterAssert(messageBubbleFont != nil);
     _messageBubbleFont = messageBubbleFont;
+    [_bubbleSizeCalculator prepareForResettingLayout:self];
     [self invalidateLayoutWithContext:[JSQMessagesCollectionViewFlowLayoutInvalidationContext context]];
 }
 
@@ -162,6 +163,7 @@ const CGFloat kJSQMessagesCollectionViewAvatarSizeDefault = 30.0f;
 {
     NSParameterAssert(messageBubbleLeftRightMargin >= 0.0f);
     _messageBubbleLeftRightMargin = ceilf(messageBubbleLeftRightMargin);
+    [_bubbleSizeCalculator prepareForResettingLayout:self];
     [self invalidateLayoutWithContext:[JSQMessagesCollectionViewFlowLayoutInvalidationContext context]];
 }
 
@@ -172,6 +174,17 @@ const CGFloat kJSQMessagesCollectionViewAvatarSizeDefault = 30.0f;
     }
     
     _messageBubbleTextViewTextContainerInsets = messageBubbleTextContainerInsets;
+    [_bubbleSizeCalculator prepareForResettingLayout:self];
+    [self invalidateLayoutWithContext:[JSQMessagesCollectionViewFlowLayoutInvalidationContext context]];
+}
+
+- (void)setMessageBubbleTextViewFrameInsets:(UIEdgeInsets)messageBubbleTextViewFrameInsets
+{
+    if (UIEdgeInsetsEqualToEdgeInsets(_messageBubbleTextViewFrameInsets, messageBubbleTextViewFrameInsets)) {
+        return;
+    }
+    _messageBubbleTextViewFrameInsets = messageBubbleTextViewFrameInsets;
+    [_bubbleSizeCalculator prepareForResettingLayout:self];
     [self invalidateLayoutWithContext:[JSQMessagesCollectionViewFlowLayoutInvalidationContext context]];
 }
 
@@ -182,6 +195,7 @@ const CGFloat kJSQMessagesCollectionViewAvatarSizeDefault = 30.0f;
     }
     
     _incomingAvatarViewSize = incomingAvatarViewSize;
+    [_bubbleSizeCalculator prepareForResettingLayout:self];
     [self invalidateLayoutWithContext:[JSQMessagesCollectionViewFlowLayoutInvalidationContext context]];
 }
 
@@ -192,6 +206,7 @@ const CGFloat kJSQMessagesCollectionViewAvatarSizeDefault = 30.0f;
     }
     
     _outgoingAvatarViewSize = outgoingAvatarViewSize;
+    [_bubbleSizeCalculator prepareForResettingLayout:self];
     [self invalidateLayoutWithContext:[JSQMessagesCollectionViewFlowLayoutInvalidationContext context]];
 }
 
@@ -199,7 +214,7 @@ const CGFloat kJSQMessagesCollectionViewAvatarSizeDefault = 30.0f;
 
 - (CGFloat)itemWidth
 {
-    return CGRectGetWidth(self.collectionView.frame) - self.sectionInset.left - self.sectionInset.right;
+    return MAX(0.0f, CGRectGetWidth(self.collectionView.bounds) - self.sectionInset.left - self.sectionInset.right);
 }
 
 - (UIDynamicAnimator *)dynamicAnimator
@@ -244,10 +259,6 @@ const CGFloat kJSQMessagesCollectionViewAvatarSizeDefault = 30.0f;
 
 - (void)invalidateLayoutWithContext:(JSQMessagesCollectionViewFlowLayoutInvalidationContext *)context
 {
-    if (![context isKindOfClass:JSQMessagesCollectionViewFlowLayoutInvalidationContext.class]) {
-        [super invalidateLayoutWithContext:context];
-        return;
-    }
     if (context.invalidateDataSourceCounts) {
         context.invalidateFlowLayoutAttributes = YES;
         context.invalidateFlowLayoutDelegateMetrics = YES;
@@ -258,7 +269,7 @@ const CGFloat kJSQMessagesCollectionViewAvatarSizeDefault = 30.0f;
         [self jsq_resetDynamicAnimator];
     }
     
-    if (context.invalidateFlowLayoutMessagesCache) {
+    if ([context isKindOfClass:JSQMessagesCollectionViewFlowLayoutInvalidationContext.class] && context.invalidateFlowLayoutMessagesCache) {
         [self jsq_resetLayout];
     }
     
@@ -351,7 +362,8 @@ const CGFloat kJSQMessagesCollectionViewAvatarSizeDefault = 30.0f;
     }
     
     CGRect oldBounds = self.collectionView.bounds;
-    if (CGRectGetWidth(newBounds) != CGRectGetWidth(oldBounds)) {
+    if (CGRectGetWidth(newBounds) != CGRectGetWidth(oldBounds) ||
+        CGRectGetHeight(newBounds) != CGRectGetHeight(oldBounds)) {
         [self.bubbleSizeCalculator prepareForResettingLayout:self];
         return YES;
     }
@@ -364,8 +376,12 @@ const CGFloat kJSQMessagesCollectionViewAvatarSizeDefault = 30.0f;
     [super prepareForCollectionViewUpdates:updateItems];
     
     [updateItems enumerateObjectsUsingBlock:^(UICollectionViewUpdateItem *updateItem, NSUInteger index, BOOL *stop) {
-        if (updateItem.updateAction == UICollectionUpdateActionInsert && updateItem.indexPathAfterUpdate.length == 2 && updateItem.indexPathAfterUpdate.item != NSNotFound) {
+        if (updateItem.updateAction == UICollectionUpdateActionInsert) {
             
+            // Section inserts have no item to measure.
+            if (updateItem.indexPathAfterUpdate.length != 2 || updateItem.indexPathAfterUpdate.item == NSNotFound) {
+                return;
+            }
             if (self.springinessEnabled && [self.dynamicAnimator layoutAttributesForCellAtIndexPath:updateItem.indexPathAfterUpdate]) {
                 return;
             }
@@ -378,6 +394,11 @@ const CGFloat kJSQMessagesCollectionViewAvatarSizeDefault = 30.0f;
                 [self jsq_configureMessageCellLayoutAttributes:attributes];
             }
             
+            if (self.springinessEnabled) {
+                CGRect frame = attributes.frame;
+                frame.size = [self sizeForItemAtIndexPath:updateItem.indexPathAfterUpdate];
+                attributes.frame = frame;
+            }
             attributes.frame = CGRectMake(0.0f,
                                           collectionViewHeight + CGRectGetHeight(attributes.frame),
                                           CGRectGetWidth(attributes.frame),
@@ -385,7 +406,10 @@ const CGFloat kJSQMessagesCollectionViewAvatarSizeDefault = 30.0f;
             
             if (self.springinessEnabled) {
                 UIAttachmentBehavior *springBehaviour = [self jsq_springBehaviorWithLayoutAttributesItem:attributes];
-                if (springBehaviour) { [self.dynamicAnimator addBehavior:springBehaviour]; }
+                if (springBehaviour) {
+                    [self.dynamicAnimator addBehavior:springBehaviour];
+                    [self.visibleIndexPaths addObject:attributes.indexPath];
+                }
             }
         }
     }];
@@ -422,9 +446,9 @@ const CGFloat kJSQMessagesCollectionViewAvatarSizeDefault = 30.0f;
 - (CGSize)sizeForItemAtIndexPath:(NSIndexPath *)indexPath
 {
     CGSize messageBubbleSize = [self messageBubbleSizeForItemAtIndexPath:indexPath];
-    // UIKit is asking for a size here. Asking it for attributes can restart its layout pass.
+    // UIKit may request the item size while preparing its attributes.
     JSQMessagesCollectionViewLayoutAttributes *attributes = [JSQMessagesCollectionViewLayoutAttributes layoutAttributesForCellWithIndexPath:indexPath];
-    [self jsq_configureLabelHeights:attributes];
+    [self jsq_configureLabelHeightsForAttributes:attributes];
     
     CGFloat finalHeight = messageBubbleSize.height;
     finalHeight += attributes.cellTopLabelHeight;
@@ -452,28 +476,29 @@ const CGFloat kJSQMessagesCollectionViewAvatarSizeDefault = 30.0f;
     
     layoutAttributes.outgoingAvatarViewSize = self.outgoingAvatarViewSize;
     
-    [self jsq_configureLabelHeights:layoutAttributes];
+    [self jsq_configureLabelHeightsForAttributes:layoutAttributes];
 }
 
-- (void)jsq_configureLabelHeights:(JSQMessagesCollectionViewLayoutAttributes *)layoutAttributes
+- (void)jsq_configureLabelHeightsForAttributes:(JSQMessagesCollectionViewLayoutAttributes *)layoutAttributes
 {
     NSIndexPath *indexPath = layoutAttributes.indexPath;
-    if ([self.collectionView.delegate respondsToSelector:@selector(collectionView:layout:heightForCellTopLabelAtIndexPath:)]) {
-        layoutAttributes.cellTopLabelHeight = [self.collectionView.delegate collectionView:self.collectionView
-                                                                                layout:self
-                                                      heightForCellTopLabelAtIndexPath:indexPath];
+    id<JSQMessagesCollectionViewDelegateFlowLayout> delegate = self.collectionView.delegate;
+    if ([delegate respondsToSelector:@selector(collectionView:layout:heightForCellTopLabelAtIndexPath:)]) {
+        layoutAttributes.cellTopLabelHeight = [delegate collectionView:self.collectionView layout:self heightForCellTopLabelAtIndexPath:indexPath];
+    } else {
+        layoutAttributes.cellTopLabelHeight = 0.0;
     }
     
-    if ([self.collectionView.delegate respondsToSelector:@selector(collectionView:layout:heightForMessageBubbleTopLabelAtIndexPath:)]) {
-        layoutAttributes.messageBubbleTopLabelHeight = [self.collectionView.delegate collectionView:self.collectionView
-                                                                                         layout:self
-                                                      heightForMessageBubbleTopLabelAtIndexPath:indexPath];
+    if ([delegate respondsToSelector:@selector(collectionView:layout:heightForMessageBubbleTopLabelAtIndexPath:)]) {
+        layoutAttributes.messageBubbleTopLabelHeight = [delegate collectionView:self.collectionView layout:self heightForMessageBubbleTopLabelAtIndexPath:indexPath];
+    } else {
+        layoutAttributes.messageBubbleTopLabelHeight = 0.0;
     }
     
-    if ([self.collectionView.delegate respondsToSelector:@selector(collectionView:layout:heightForCellBottomLabelAtIndexPath:)]) {
-        layoutAttributes.cellBottomLabelHeight = [self.collectionView.delegate collectionView:self.collectionView
-                                                                                   layout:self
-                                                      heightForCellBottomLabelAtIndexPath:indexPath];
+    if ([delegate respondsToSelector:@selector(collectionView:layout:heightForCellBottomLabelAtIndexPath:)]) {
+        layoutAttributes.cellBottomLabelHeight = [delegate collectionView:self.collectionView layout:self heightForCellBottomLabelAtIndexPath:indexPath];
+    } else {
+        layoutAttributes.cellBottomLabelHeight = 0.0;
     }
 }
 
@@ -506,7 +531,9 @@ const CGFloat kJSQMessagesCollectionViewAvatarSizeDefault = 30.0f;
     
     [newlyVisibleItems enumerateObjectsUsingBlock:^(UICollectionViewLayoutAttributes *item, NSUInteger index, BOOL *stop) {
         UIAttachmentBehavior *springBehaviour = [self jsq_springBehaviorWithLayoutAttributesItem:item];
-        if (!springBehaviour) { return; }
+        if (!springBehaviour) {
+            return;
+        }
         [self jsq_adjustSpringBehavior:springBehaviour forTouchLocation:touchLocation];
         [self.dynamicAnimator addBehavior:springBehaviour];
         [self.visibleIndexPaths addObject:item.indexPath];

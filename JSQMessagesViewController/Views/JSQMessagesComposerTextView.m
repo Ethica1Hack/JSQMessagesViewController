@@ -210,8 +210,8 @@
     paragraphStyle.lineBreakMode = NSLineBreakByTruncatingTail;
     paragraphStyle.alignment = self.textAlignment;
 
-    return @{ NSFontAttributeName : self.font ?: [UIFont preferredFontForTextStyle:UIFontTextStyleBody],
-              NSForegroundColorAttributeName : self.placeHolderTextColor ?: UIColor.placeholderTextColor,
+    return @{ NSFontAttributeName : self.font,
+              NSForegroundColorAttributeName : self.placeHolderTextColor,
               NSParagraphStyleAttributeName : paragraphStyle };
 }
 

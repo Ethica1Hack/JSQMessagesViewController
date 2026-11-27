@@ -18,7 +18,6 @@
 
 #import "JSQMessagesTypingIndicatorFooterView.h"
 #import "JSQMessagesTypingView.h"
-#import <QuartzCore/QuartzCore.h>
 #import "JSQMessagesBubbleImageFactory.h"
 #import "UIColor+JSQMessages.h"
 #import "UIImage+JSQMessages.h"
@@ -122,8 +121,6 @@ const CGFloat kJSQMessagesTypingIndicatorFooterViewHeight = 46.0f;
             CAAnimation *pulseAnimation = [JSQMessagesTypingIndicatorFooterView pulseAnimation];
              pulseAnimation.duration = self.typingView.animationDuration * 2;
             [self.bubbleImageView.layer addAnimation:pulseAnimation forKey:@"pulsing"];
-        } else {
-            [self.bubbleImageView.layer removeAnimationForKey:@"pulsing"];
         }
     }
 

@@ -108,7 +108,9 @@
 
 - (void)setAppliesMediaViewMaskAsOutgoing:(BOOL)appliesMediaViewMaskAsOutgoing
 {
-    if (self.appliesMediaViewMaskAsOutgoing == appliesMediaViewMaskAsOutgoing) { return; }
+    if (self.appliesMediaViewMaskAsOutgoing == appliesMediaViewMaskAsOutgoing) {
+        return;
+    }
     [super setAppliesMediaViewMaskAsOutgoing:appliesMediaViewMaskAsOutgoing];
     _cachedMediaView = nil;
 }
@@ -117,7 +119,9 @@
 
 - (void)startProgressTimer
 {
-    [self stopProgressTimer];
+    if (self.progressTimer.isValid) {
+        return;
+    }
     __weak typeof(self) weakSelf = self;
     self.progressTimer = [NSTimer scheduledTimerWithTimeInterval:0.1 repeats:YES block:^(NSTimer *timer) {
         [weakSelf updateProgressTimer:timer];
@@ -132,10 +136,14 @@
 
 - (void)updateProgressTimer:(NSTimer *)sender
 {
-    if (self.audioPlayer.playing && self.audioPlayer.duration > 0) {
-        self.progressView.progress = self.audioPlayer.currentTime / self.audioPlayer.duration;
+    if (self.audioPlayer.playing) {
+        NSTimeInterval duration = self.audioPlayer.duration;
+        self.progressView.progress = duration > 0.0 ? self.audioPlayer.currentTime / duration : 0.0f;
         self.progressLabel.text = [self timestampString:self.audioPlayer.currentTime
                                             forDuration:self.audioPlayer.duration];
+    } else {
+        [self stopProgressTimer];
+        self.playButton.selected = NO;
     }
 }
 
@@ -157,7 +165,7 @@
         return [NSString stringWithFormat:@"%d:%02d", (int)currentTime / 60, (int)currentTime % 60];
     }
 
-    return [NSString stringWithFormat:@"%d:%02d:%02d", (int)currentTime / 3600, ((int)currentTime / 60) % 60, (int)currentTime % 60];
+    return [NSString stringWithFormat:@"%d:%02d:%02d", (int)currentTime / 3600, (int)currentTime / 60, (int)currentTime % 60];
 }
 
 - (void)onPlayButton:(UIButton *)sender
@@ -181,11 +189,15 @@
         [self.audioPlayer stop];
     }
     else {
-        if (![self.audioPlayer play]) { return; }
+        if (![self.audioPlayer play]) {
+            [self stopProgressTimer];
+            self.playButton.selected = NO;
+            return;
+        }
         // fade the button from play to pause
         [UIView transitionWithView:self.playButton
                           duration:.2
-                           options:UIViewAnimationOptionTransitionCrossDissolve
+                           options:UIViewAnimationOptionTransitionCrossDissolve | UIViewAnimationOptionAllowUserInteraction
                         animations:^{
                             self.playButton.selected = YES;
                         }
@@ -200,12 +212,18 @@
 - (void)audioPlayerDidFinishPlaying:(AVAudioPlayer *)player
                        successfully:(BOOL)flag {
 
+    if (player != self.audioPlayer) {
+        return;
+    }
     // set progress to full, then fade back to the default state
     [self stopProgressTimer];
+    if (!self.cachedMediaView) {
+        return;
+    }
     self.progressView.progress = 1;
     [UIView transitionWithView:self.cachedMediaView
                       duration:.2
-                       options:UIViewAnimationOptionTransitionCrossDissolve
+                       options:UIViewAnimationOptionTransitionCrossDissolve | UIViewAnimationOptionAllowUserInteraction
                     animations:^{
                         self.progressView.progress = 0;
                         self.playButton.selected = NO;
@@ -228,7 +246,7 @@
 - (UIView *)mediaView
 {
     if (self.audioData && self.cachedMediaView == nil) {
-        if (self.audioData) {
+        if (!self.audioPlayer) {
             self.audioPlayer = [[AVAudioPlayer alloc] initWithData:self.audioData error:nil];
             self.audioPlayer.delegate = self;
         }
@@ -307,6 +325,10 @@
                                              width, self.progressView.frame.size.height);
         self.progressView.tintColor = self.audioViewAttributes.tintColor;
         [playView addSubview:self.progressView];
+        if (self.audioPlayer.playing) {
+            self.playButton.selected = YES;
+            [self updateProgressTimer:self.progressTimer];
+        }
 
         [JSQMessagesMediaViewBubbleImageMasker applyBubbleImageMaskToMediaView:playView isOutgoing:self.appliesMediaViewMaskAsOutgoing];
         self.cachedMediaView = playView;
@@ -353,12 +375,7 @@
 - (instancetype)initWithCoder:(NSCoder *)aDecoder
 {
     NSData *data = [aDecoder decodeObjectForKey:NSStringFromSelector(@selector(audioData))];
-    self = [self initWithData:data];
-    NSString *maskKey = NSStringFromSelector(@selector(appliesMediaViewMaskAsOutgoing));
-    if (self && [aDecoder containsValueForKey:maskKey]) {
-        self.appliesMediaViewMaskAsOutgoing = [aDecoder decodeBoolForKey:maskKey];
-    }
-    return self;
+    return [self initWithData:data];
 }
 
 - (void)encodeWithCoder:(NSCoder *)aCoder

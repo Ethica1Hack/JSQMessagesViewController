@@ -56,19 +56,27 @@
 
 - (void)setFileURL:(NSURL *)fileURL
 {
+    if (_fileURL == fileURL || [_fileURL isEqual:fileURL]) {
+        return;
+    }
     _fileURL = [fileURL copy];
     _cachedVideoImageView = nil;
 }
 
 - (void)setIsReadyToPlay:(BOOL)isReadyToPlay
 {
+    if (_isReadyToPlay == isReadyToPlay) {
+        return;
+    }
     _isReadyToPlay = isReadyToPlay;
     _cachedVideoImageView = nil;
 }
 
 - (void)setAppliesMediaViewMaskAsOutgoing:(BOOL)appliesMediaViewMaskAsOutgoing
 {
-    if (self.appliesMediaViewMaskAsOutgoing == appliesMediaViewMaskAsOutgoing) { return; }
+    if (self.appliesMediaViewMaskAsOutgoing == appliesMediaViewMaskAsOutgoing) {
+        return;
+    }
     [super setAppliesMediaViewMaskAsOutgoing:appliesMediaViewMaskAsOutgoing];
     _cachedVideoImageView = nil;
 }
@@ -86,6 +94,8 @@
         UIImage *playIcon = [[UIImage jsq_defaultPlayImage] jsq_imageMaskedWithColor:[UIColor lightGrayColor]];
         
         UIImageView *imageView = [[UIImageView alloc] initWithImage:playIcon];
+        // Hosts can also place controls directly inside the video preview.
+        imageView.userInteractionEnabled = YES;
         imageView.backgroundColor = [UIColor blackColor];
         imageView.frame = CGRectMake(0.0f, 0.0f, size.width, size.height);
         imageView.contentMode = UIViewContentModeCenter;
