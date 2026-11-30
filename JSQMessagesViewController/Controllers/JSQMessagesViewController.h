@@ -157,6 +157,14 @@
 @property (assign, nonatomic) BOOL showTypingIndicator;
 
 /**
+ *  Shows a microphone and “Recording audio…” at the end of the conversation.
+ *  Set this on the main thread from the remote participant's recording events.
+ *  Defaults to NO. While YES, it takes precedence over showTypingIndicator.
+ *  Set back to NO when recording ends or remote presence expires.
+ */
+@property (assign, nonatomic) BOOL showRecordingIndicator;
+
+/**
  *  Specifies whether or not the view controller should show the "load earlier messages" header view.
  *
  *  @discussion Setting this property to `YES` will show the header view immediately.

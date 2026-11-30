@@ -40,9 +40,177 @@
 #import "NSBundle+JSQMessages.h"
 
 #import <objc/runtime.h>
+#import <QuartzCore/QuartzCore.h>
+#import <math.h>
 
 @interface JSQMessagesCollectionViewCell (JSQMediaConfiguration)
 - (void)jsq_displayMediaItem:(id<JSQMessageMediaData>)mediaItem;
+@end
+
+@interface JSQMessagesAudioRecordingFooterView : UICollectionReusableView
+- (void)setDisplaysOnLeft:(BOOL)left;
+@end
+
+// The ring paths use badge-local coordinates, so switching chat sides only moves the badge.
+static CGPathRef JSQRecordingCirclePath(CGFloat badgeSize, CGFloat diameter) CF_RETURNS_RETAINED;
+static CGPathRef JSQRecordingCirclePath(CGFloat badgeSize, CGFloat diameter)
+{
+    CGFloat inset = (badgeSize - diameter) * 0.5;
+    return CGPathCreateWithEllipseInRect(CGRectMake(inset, inset, diameter, diameter), NULL);
+}
+
+@implementation JSQMessagesAudioRecordingFooterView {
+    NSArray<CAShapeLayer *> *_rings;
+    NSLayoutConstraint *_leftConstraint;
+    NSLayoutConstraint *_rightConstraint;
+}
+
+- (instancetype)initWithFrame:(CGRect)frame
+{
+    self = [super initWithFrame:frame];
+    if (!self) {
+        return nil;
+    }
+
+    CGFloat size = 38.0;
+    UIView *badge = [[UIView alloc] initWithFrame:CGRectMake(0, 0, size, size)];
+    badge.translatesAutoresizingMaskIntoConstraints = NO;
+    badge.backgroundColor = UIColor.secondarySystemBackgroundColor;
+    badge.layer.cornerRadius = size * 0.5;
+    [self addSubview:badge];
+
+    // These are also the resting rings when Reduce Motion is enabled.
+    UIColor *ringInk = [UIColor colorWithRed:119.0 / 255.0 green:149.0 / 255.0
+                                       blue:154.0 / 255.0 alpha:1.0];
+    NSMutableArray<CAShapeLayer *> *rings = [NSMutableArray arrayWithCapacity:3];
+    for (NSUInteger index = 0; index < 3; index++) {
+        CAShapeLayer *ring = [CAShapeLayer layer];
+        ring.frame = badge.bounds;
+        ring.fillColor = NULL;
+        ring.strokeColor = ringInk.CGColor;
+        ring.lineWidth = 1.0;
+        ring.opacity = 0.52f - 0.18f * index;
+
+        CGPathRef rest = JSQRecordingCirclePath(size, 22.0 + index * 6.0);
+        ring.path = rest;
+        CGPathRelease(rest);
+
+        [badge.layer addSublayer:ring];
+        [rings addObject:ring];
+    }
+    _rings = [rings copy];
+
+    UIView *core = [[UIView alloc] initWithFrame:CGRectZero];
+    core.translatesAutoresizingMaskIntoConstraints = NO;
+    core.backgroundColor = [UIColor colorWithRed:0.16 green:0.21 blue:0.22 alpha:1.0];
+    core.layer.cornerRadius = 8.5;
+    [badge addSubview:core];
+
+    UIImageView *microphone = [[UIImageView alloc] initWithImage:[UIImage systemImageNamed:@"mic.fill"]];
+    microphone.translatesAutoresizingMaskIntoConstraints = NO;
+    microphone.contentMode = UIViewContentModeScaleAspectFit;
+    microphone.tintColor = [UIColor colorWithRed:185.0 / 255.0 green:201.0 / 255.0
+                                            blue:202.0 / 255.0 alpha:1.0];
+    [core addSubview:microphone];
+
+    _leftConstraint = [badge.leftAnchor constraintEqualToAnchor:self.leftAnchor constant:10.0];
+    _rightConstraint = [badge.rightAnchor constraintEqualToAnchor:self.rightAnchor constant:-6.0];
+    [NSLayoutConstraint activateConstraints:@[
+        _leftConstraint,
+        [badge.centerYAnchor constraintEqualToAnchor:self.centerYAnchor],
+        [badge.widthAnchor constraintEqualToConstant:size],
+        [badge.heightAnchor constraintEqualToConstant:size],
+        [core.centerXAnchor constraintEqualToAnchor:badge.centerXAnchor],
+        [core.centerYAnchor constraintEqualToAnchor:badge.centerYAnchor],
+        [core.widthAnchor constraintEqualToConstant:17.0],
+        [core.heightAnchor constraintEqualToConstant:17.0],
+        [microphone.centerXAnchor constraintEqualToAnchor:core.centerXAnchor],
+        [microphone.centerYAnchor constraintEqualToAnchor:core.centerYAnchor],
+        [microphone.widthAnchor constraintEqualToConstant:13.0],
+        [microphone.heightAnchor constraintEqualToConstant:13.0]
+    ]];
+
+    self.userInteractionEnabled = NO;
+    self.isAccessibilityElement = YES;
+    self.accessibilityTraits = UIAccessibilityTraitStaticText;
+    self.accessibilityLabel = NSLocalizedString(@"Recording audio…", @"Chat status while a participant records a voice message");
+    [NSNotificationCenter.defaultCenter addObserver:self
+                                           selector:@selector(reduceMotionChanged:)
+                                               name:UIAccessibilityReduceMotionStatusDidChangeNotification
+                                             object:nil];
+    return self;
+}
+
+- (void)setDisplaysOnLeft:(BOOL)left
+{
+    if (_leftConstraint.active != left) {
+        NSLayoutConstraint *oldEdge = left ? _rightConstraint : _leftConstraint;
+        NSLayoutConstraint *newEdge = left ? _leftConstraint : _rightConstraint;
+        oldEdge.active = NO;
+        newEdge.active = YES;
+    }
+}
+
+- (void)didMoveToWindow
+{
+    [super didMoveToWindow];
+    [self updateMicrophonePulse];
+}
+
+- (void)reduceMotionChanged:(NSNotification *)notification
+{
+    [self updateMicrophonePulse];
+}
+
+- (void)updateMicrophonePulse
+{
+    NSString *key = @"JSQRecordingRadar";
+    if (!self.window || UIAccessibilityIsReduceMotionEnabled()) {
+        for (CAShapeLayer *ring in _rings) {
+            [ring removeAnimationForKey:key];
+        }
+        return;
+    }
+
+    CAShapeLayer *firstRing = _rings.firstObject;
+    if (!firstRing || [firstRing animationForKey:key]) {
+        return;
+    }
+
+    // Animate the circle's path so the line keeps its one-point weight as it travels.
+    CGFloat size = CGRectGetWidth(firstRing.bounds);
+    CGPathRef inner = JSQRecordingCirclePath(size, 17.0);
+    CGPathRef outer = JSQRecordingCirclePath(size, size - 2.0);
+    CABasicAnimation *expand = [CABasicAnimation animationWithKeyPath:@"path"];
+    expand.fromValue = (__bridge id)inner;
+    expand.toValue = (__bridge id)outer;
+    CGPathRelease(inner);
+    CGPathRelease(outer);
+    expand.timingFunction = [CAMediaTimingFunction functionWithName:kCAMediaTimingFunctionEaseOut];
+
+    CAKeyframeAnimation *fade = [CAKeyframeAnimation animationWithKeyPath:@"opacity"];
+    fade.keyTimes = @[@0.0, @0.12, @0.44, @0.76, @1.0];
+    fade.values = @[@0.0, @0.94, @0.62, @0.22, @0.0];
+
+    CFTimeInterval period = 2.4;
+    expand.duration = period;
+    fade.duration = period;
+
+    CAAnimationGroup *ripple = [CAAnimationGroup animation];
+    ripple.animations = @[expand, fade];
+    ripple.duration = period;
+    ripple.repeatCount = HUGE_VALF;
+    ripple.timingFunction = [CAMediaTimingFunction functionWithName:kCAMediaTimingFunctionLinear];
+
+    CFTimeInterval now = CACurrentMediaTime();
+    for (NSUInteger index = 0; index < _rings.count; index++) {
+        CAShapeLayer *ring = _rings[index];
+        // Start at evenly spaced phases, including the first frame after opening the chat.
+        ripple.beginTime = [ring convertTime:now fromLayer:nil] - period * index / _rings.count;
+        [ring addAnimation:ripple forKey:key];
+    }
+}
+
 @end
 
 
@@ -188,6 +356,9 @@ JSQMessagesKeyboardControllerDelegate>
     self.collectionView.automaticallyAdjustsScrollIndicatorInsets = NO;
     self.collectionView.dataSource = self;
     self.collectionView.delegate = self;
+    [self.collectionView registerClass:JSQMessagesAudioRecordingFooterView.class
+            forSupplementaryViewOfKind:UICollectionElementKindSectionFooter
+                   withReuseIdentifier:NSStringFromClass(JSQMessagesAudioRecordingFooterView.class)];
 
     self.inputToolbar.delegate = self;
     self.inputToolbar.contentView.textView.placeHolder = [NSBundle jsq_localizedStringForKey:@"new_message"];
@@ -251,6 +422,36 @@ JSQMessagesKeyboardControllerDelegate>
     _showTypingIndicator = showTypingIndicator;
     [self.collectionView.collectionViewLayout invalidateLayoutWithContext:[JSQMessagesCollectionViewFlowLayoutInvalidationContext context]];
     [self.collectionView.collectionViewLayout invalidateLayout];
+}
+
+- (void)setShowRecordingIndicator:(BOOL)showRecordingIndicator
+{
+    if (_showRecordingIndicator == showRecordingIndicator) {
+        return;
+    }
+
+    _showRecordingIndicator = showRecordingIndicator;
+    JSQMessagesCollectionView *collectionView = self.collectionView;
+    if (!collectionView) {
+        return;
+    }
+    CGFloat visibleBottom = collectionView.contentOffset.y + CGRectGetHeight(collectionView.bounds)
+                          - collectionView.adjustedContentInset.bottom;
+    BOOL followFooter = showRecordingIndicator && collectionView.window
+                     && self.automaticallyScrollsToMostRecentMessage
+                     && !collectionView.dragging && !collectionView.decelerating
+                     && visibleBottom >= collectionView.contentSize.height - 1.0;
+
+    [collectionView.collectionViewLayout invalidateLayoutWithContext:[JSQMessagesCollectionViewFlowLayoutInvalidationContext context]];
+    // The two activity states dequeue different view classes at the same index path.
+    [collectionView reloadData];
+    if (followFooter) {
+        [collectionView layoutIfNeeded];
+        CGFloat bottom = collectionView.contentSize.height + collectionView.adjustedContentInset.bottom
+                       - CGRectGetHeight(collectionView.bounds);
+        collectionView.contentOffset = CGPointMake(collectionView.contentOffset.x,
+                                                   MAX(-collectionView.adjustedContentInset.top, bottom));
+    }
 }
 
 - (void)setShowLoadEarlierMessagesHeader:(BOOL)showLoadEarlierMessagesHeader
@@ -790,8 +991,16 @@ JSQMessagesKeyboardControllerDelegate>
            viewForSupplementaryElementOfKind:(NSString *)kind
                                  atIndexPath:(NSIndexPath *)indexPath
 {
-    if (self.showTypingIndicator && [kind isEqualToString:UICollectionElementKindSectionFooter]) {
-        return [collectionView dequeueTypingIndicatorFooterViewForIndexPath:indexPath];
+    if ([kind isEqualToString:UICollectionElementKindSectionFooter]) {
+        if (self.showRecordingIndicator && indexPath.section == collectionView.numberOfSections - 1) {
+            JSQMessagesAudioRecordingFooterView *footer = [collectionView dequeueReusableSupplementaryViewOfKind:kind
+                withReuseIdentifier:NSStringFromClass(JSQMessagesAudioRecordingFooterView.class) forIndexPath:indexPath];
+            [footer setDisplaysOnLeft:collectionView.typingIndicatorDisplaysOnLeft];
+            return footer;
+        }
+        if (self.showTypingIndicator && !self.showRecordingIndicator) {
+            return [collectionView dequeueTypingIndicatorFooterViewForIndexPath:indexPath];
+        }
     }
     else if (self.showLoadEarlierMessagesHeader && [kind isEqualToString:UICollectionElementKindSectionHeader]) {
         return [collectionView dequeueLoadEarlierMessagesViewHeaderForIndexPath:indexPath];
@@ -803,6 +1012,15 @@ JSQMessagesKeyboardControllerDelegate>
 - (CGSize)collectionView:(UICollectionView *)collectionView
                   layout:(JSQMessagesCollectionViewFlowLayout *)collectionViewLayout referenceSizeForFooterInSection:(NSInteger)section
 {
+    if (self.showRecordingIndicator) {
+        if (section != collectionView.numberOfSections - 1) {
+            return CGSizeZero;
+        }
+        UIFont *font = [UIFont preferredFontForTextStyle:UIFontTextStyleFootnote
+                           compatibleWithTraitCollection:collectionView.traitCollection];
+        CGFloat height = MAX(kJSQMessagesTypingIndicatorFooterViewHeight, ceil(font.lineHeight) + 22.0);
+        return CGSizeMake([collectionViewLayout itemWidth], height);
+    }
     if (!self.showTypingIndicator) {
         return CGSizeZero;
     }
